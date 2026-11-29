@@ -37,14 +37,21 @@ Instructions for coding agents working on this repository.
   `layouts/_shortcodes/`, `layouts/_partials/custom/head-end.html`,
   `static/images/logo*.svg` and the favicons. Never edit those by hand;
   they are regenerated from the design system.
+- `release-please-config.json`, `.release-please-manifest.json` and
+  `CHANGELOG.md` (written by the first release): the release state.
+  `.github/workflows/release.yml` runs release-please on every push to
+  `main`; merging its pull request tags the version. The tag is the
+  release, with no build artifacts.
 - `research/`: local research notes, git-ignored.
 
 ## Rules
 
 - Commit titles are Conventional Commits (`<type>(<scope>): <summary>`,
-  lowercase summary, at most 80 characters); CI runs `just commit-check`
-  and `just title-check`. A breaking change carries `!` and a
-  `BREAKING CHANGE:` footer with how to migrate.
+  lowercase summary, at most 80 characters) and choose the next release
+  version through release-please; CI runs `just commit-check` and
+  `just title-check`. A breaking change carries `!` and a
+  `BREAKING CHANGE:` footer with how to migrate. Never edit `CHANGELOG.md`
+  or `.release-please-manifest.json` by hand.
 - No dependencies outside the standard library.
 - The package makes no network calls, reads no files outside tests, reads
   no clock for decisions and never panics on input.
