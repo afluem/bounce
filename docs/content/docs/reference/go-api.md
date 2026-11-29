@@ -14,6 +14,7 @@ a summary.
 |---|---|
 | `Classify(reply string) (Result, error)` | `ParseReply`, then `ClassifyReply` with `StageUnknown` |
 | `ParseReply(s string) (Reply, error)` | a parsed SMTP reply |
+| `NewReply(code int, text string) (Reply, error)` | a reply built from the code and text an SMTP client library reports |
 | `ClassifyReply(r Reply, stage Stage) Result` | the classification of one reply |
 | `ParseDSN(r io.Reader) (*DSN, error)` | the per-message and per-recipient fields of a DSN |
 | `Recipient.Classify() Result` | the classification of one DSN recipient |

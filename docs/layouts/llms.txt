@@ -6,7 +6,7 @@ bounce is a Go library (`go get github.com/afluem/bounce`) that parses SMTP repl
 
 Instructions for agents:
 
-- Common path: `res, err := bounce.Classify("550 5.1.1 User unknown")`; `err` only for input that is not an SMTP reply. With the SMTP command: `bounce.ClassifyReply(reply, bounce.StageRCPT)`. DSNs: `dsn, err := bounce.ParseDSN(r)`, then `rcpt.Classify()` for each of `dsn.Recipients`.
+- Common path: `res, err := bounce.Classify("550 5.1.1 User unknown")`; `err` only for input that is not an SMTP reply. With the SMTP command: `bounce.ClassifyReply(reply, bounce.StageRCPT)`. From a client library error that holds the code and the text apart (`net/smtp` returns `*textproto.Error`): `reply, err := bounce.NewReply(te.Code, te.Msg)`; never format them into a string for `ParseReply`, and never pass `err.Error()`. DSNs: `dsn, err := bounce.ParseDSN(r)`, then `rcpt.Classify()` for each of `dsn.Recipients`.
 - Read `Failure` (none, temporary, permanent, unknown), then `Category`, then `Conflicts`. `Retry` and `Suppression` are recommendations for the caller's policy.
 - A permanent failure does not mean the address is invalid. Only `Suppression == consider` is evidence against the recipient; `unknown` is not.
 - `Category` `unknown` means the codes do not support a specific cause. It is returned without an error.

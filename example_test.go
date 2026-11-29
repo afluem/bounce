@@ -1,7 +1,9 @@
 package bounce_test
 
 import (
+	"errors"
 	"fmt"
+	"net/textproto"
 	"strings"
 
 	"github.com/afluem/bounce"
@@ -27,6 +29,25 @@ func ExampleClassify_unknown() {
 	res, _ := bounce.Classify("550 Requested action not taken")
 	fmt.Println(res.Failure, res.Category, res.Suppression)
 	// Output: permanent unknown unknown
+}
+
+func ExampleNewReply() {
+	var err error = &textproto.Error{Code: 550, Msg: "5.1.1 The email account that you tried to reach does\n5.1.1 not exist."}
+
+	var te *textproto.Error
+	if !errors.As(err, &te) {
+		return
+	}
+	reply, err := bounce.NewReply(te.Code, te.Msg)
+	if err != nil {
+		fmt.Println(err)
+		return
+	}
+	fmt.Println(reply)
+	fmt.Println(bounce.ClassifyReply(reply, bounce.StageRCPT))
+	// Output:
+	// 550 5.1.1 The email account that you tried to reach does not exist.
+	// permanent recipient_unknown from enhanced code 5.1.1; retry no; suppression consider
 }
 
 func ExampleClassifyReply() {

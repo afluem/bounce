@@ -23,7 +23,7 @@ Instructions for coding agents working on this repository.
   `Retry`, `Suppression`, `Stage`).
 - `rules.go`: the ordered rule tables from enhanced status code (and the
   reply codes 556 and 521) to category and suppression contribution.
-- `reply.go`: `Reply`, `ParseReply` and its limits.
+- `reply.go`: `Reply`, `ParseReply`, `NewReply` and their limits.
 - `status.go`: `Status`, `ParseStatus`.
 - `dsn.go`: `ParseDSN`, `DSN`, `Recipient`, `Recipient.Classify`, the
   bounded MIME walk and the delivery-status field reader, and the DSN

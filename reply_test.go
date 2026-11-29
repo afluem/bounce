@@ -89,6 +89,106 @@ func TestParseReplyRejects(t *testing.T) {
 	}
 }
 
+func TestNewReply(t *testing.T) {
+	tests := []struct {
+		name   string
+		code   int
+		text   string
+		status string
+		lines  []string
+	}{
+		{"single line", 550, "5.1.1 User unknown", "5.1.1", []string{"User unknown"}},
+		{"no enhanced code", 550, "Requested action not taken", "", []string{"Requested action not taken"}},
+		{"empty text", 250, "", "", []string{""}},
+		{"net/smtp multiline", 550, "5.1.1 The email account that you tried to reach does\n5.1.1 not exist.", "5.1.1", []string{"The email account that you tried to reach does", "not exist."}},
+		{"enhanced code on the first line only", 550, "5.1.1 The email account that you tried to reach does\nnot exist.", "5.1.1", []string{"The email account that you tried to reach does", "not exist."}},
+		{"crlf and final line ending", 451, "4.7.1 Try again later\r\n4.7.1 in five minutes\r\n", "4.7.1", []string{"Try again later", "in five minutes"}},
+		{"empty line inside", 250, "a\n\nb", "", []string{"a", "", "b"}},
+		{"differing code kept in text", 550, "5.1.1 a\n5.7.1 b", "5.1.1", []string{"a", "5.7.1 b"}},
+		{"text that starts with a reply code", 550, "550 5.1.1 User unknown", "", []string{"550 5.1.1 User unknown"}},
+		{"line limit", 250, strings.Repeat("a\n", MaxReplyLines-1) + "b", "", nil},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			r, err := NewReply(tt.code, tt.text)
+			if err != nil {
+				t.Fatalf("NewReply: %v", err)
+			}
+			if tt.lines == nil {
+				if len(r.Lines) != MaxReplyLines {
+					t.Fatalf("%d lines, want %d", len(r.Lines), MaxReplyLines)
+				}
+				return
+			}
+			if r.Code != tt.code || r.Status.String() != tt.status || !reflect.DeepEqual(r.Lines, tt.lines) {
+				t.Fatalf("got %d %q %q, want %d %q %q", r.Code, r.Status, r.Lines, tt.code, tt.status, tt.lines)
+			}
+		})
+	}
+}
+
+func TestNewReplyMatchesParseReply(t *testing.T) {
+	for _, wire := range []string{
+		"550 5.1.1 User unknown",
+		"550-5.1.1 The email account that you tried to reach does\r\n550-5.1.1 not exist.\r\n550 5.1.1 https://support.google.com/mail/?p=NoSuchUser gsmtp\r\n",
+		"250-a\n250 b",
+		"550-5.1.1 a\n550 5.7.1 b",
+		"354 Start mail input",
+		"250",
+	} {
+		want, err := ParseReply(wire)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var text []string
+		for line := range strings.Lines(wire) {
+			line = strings.TrimRight(line, "\r\n")
+			text = append(text, strings.TrimPrefix(strings.TrimPrefix(line[3:], "-"), " "))
+		}
+		got, err := NewReply(want.Code, strings.Join(text, "\n"))
+		if err != nil || !reflect.DeepEqual(got, want) {
+			t.Errorf("NewReply for %q = %+v, %v; ParseReply = %+v", wire, got, err, want)
+		}
+		if !reflect.DeepEqual(ClassifyReply(got, StageRCPT), ClassifyReply(want, StageRCPT)) {
+			t.Errorf("classification differs for %q", wire)
+		}
+	}
+}
+
+func TestNewReplyRejects(t *testing.T) {
+	tests := []struct {
+		name string
+		code int
+		text string
+		want error
+	}{
+		{"zero code", 0, "x", ErrMalformedReply},
+		{"two digits", 99, "x", ErrMalformedReply},
+		{"first digit 1", 150, "x", ErrMalformedReply},
+		{"first digit 6", 650, "x", ErrMalformedReply},
+		{"second digit over 5", 590, "x", ErrMalformedReply},
+		{"four digits", 5500, "x", ErrMalformedReply},
+		{"negative", -550, "x", ErrMalformedReply},
+		{"escape", 550, "5.1.1 \x1b[31mbob@example.com", ErrMalformedReply},
+		{"bare cr inside", 550, "a\rbob@example.com", ErrMalformedReply},
+		{"nul on a later line", 550, "a\nbob@example.com\x00", ErrMalformedReply},
+		{"too many lines", 250, strings.Repeat("a\n", MaxReplyLines) + "bob@example.com", ErrTooLarge},
+		{"too many bytes", 550, strings.Repeat("a", MaxReplyBytes+1), ErrTooLarge},
+		{"over the limit once the code is restored", 550, strings.Repeat("a", MaxReplyBytes-2), ErrTooLarge},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			r, err := NewReply(tt.code, tt.text)
+			if !errors.Is(err, tt.want) {
+				t.Fatalf("NewReply error = %v, want %v", err, tt.want)
+			}
+			if strings.Contains(err.Error(), "example.com") || !reflect.DeepEqual(r, Reply{}) {
+				t.Fatalf("error exposes content or a partial reply is returned: %v, %+v", err, r)
+			}
+		})
+	}
+}
+
 func TestParseReplyErrorOmitsContent(t *testing.T) {
 	_, err := ParseReply("550-5.1.1 alice@example.com\n551 bob@example.com")
 	if err == nil || strings.Contains(err.Error(), "example.com") {

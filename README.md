@@ -59,6 +59,17 @@ for _, e := range res.Basis {
 }
 ```
 
+An SMTP client library reports a failed command as a code and a text, not
+as the reply the server sent. `NewReply` rebuilds the reply from them:
+
+```go
+var te *textproto.Error // what net/smtp returns
+if errors.As(err, &te) {
+	reply, err := bounce.NewReply(te.Code, te.Msg)
+	// ...
+}
+```
+
 A DSN carries one outcome per recipient, and each one is classified on its
 own:
 

@@ -31,6 +31,57 @@ if res.Suppression == bounce.SuppressionConsider {
 }
 ```
 
+## Replies from an SMTP client library
+
+A client library does not hand you the reply as the server sent it. It
+gives the reply code and the text apart, and `NewReply` puts them back
+together.
+
+`net/smtp` returns a `*textproto.Error`. `Msg` holds the lines of the reply
+joined by a newline, each still starting with its enhanced status code:
+
+```go
+var te *textproto.Error
+if errors.As(err, &te) {
+	reply, perr := bounce.NewReply(te.Code, te.Msg)
+	if perr != nil {
+		return perr
+	}
+	res := bounce.ClassifyReply(reply, bounce.StageRCPT)
+}
+```
+
+`github.com/emersion/go-smtp` returns a `*smtp.SMTPError` and has already
+moved the enhanced code out of `Message` into `EnhancedCode`. Put it back
+in front of the text:
+
+```go
+var se *smtp.SMTPError
+if errors.As(err, &se) {
+	text := se.Message
+	if c := se.EnhancedCode; c[0] > 0 {
+		text = fmt.Sprintf("%d.%d.%d %s", c[0], c[1], c[2], text)
+	}
+	reply, perr := bounce.NewReply(se.Code, text)
+}
+```
+
+Three shortcuts return no error and lose the enhanced code, so the
+category is `unknown`:
+
+- `bounce.ParseReply(err.Error())` with `net/smtp`: the error string quotes
+  the text, and the quote sits in front of the enhanced code.
+- `bounce.NewReply(se.Code, se.Message)` with go-smtp: the enhanced code is
+  no longer in `Message`.
+- `bounce.ParseReply(fmt.Sprintf("%d %s", code, text))` with go-smtp, for
+  the same reason. With either library this format also fails with
+  `ErrMalformedReply` on a multiline reply.
+
+Neither library reports which command the reply answered. The stage is
+known only from the method that returned the error (`Mail`, `Rcpt`,
+`Data`, or closing the data writer), and `smtp.SendMail` does not expose
+it at all; use `StageUnknown` there.
+
 ## Stages
 
 | Stage | Reply to |
