@@ -1,0 +1,29 @@
+From: postmaster@relay.example.com
+To: sender@example.com
+Subject: Delivery Status Notification (Failure)
+MIME-Version: 1.0
+Content-Type: multipart/report; report-type=delivery-status; boundary="mc"
+
+--mc
+Content-Type: text/plain; charset=UTF-8
+
+The message could not be delivered.
+
+--mc
+Content-Type: message/delivery-status; charset=UTF-8
+
+DISPLAY_DATE_FORMAT : EEE, dd MMM yyyy HH:mm:ss zzz
+Reporting-MTA : dns;relay.example.com
+Action : failed
+Status : 5.0.0
+Diagnostic-Code : smtp;550 5.7.1 Relaying denied
+Original-Recipient : rfc/822;xavier@example.net
+Remote-MTA : example.net
+Final-Recipient : rfc/822;xavier@example.net
+
+--mc
+Content-Type: text/rfc822-headers
+
+Message-ID: <msg-0003@example.com>
+
+--mc--

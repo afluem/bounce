@@ -25,9 +25,9 @@ Instructions for coding agents working on this repository.
   reply codes 556 and 521) to category and suppression contribution.
 - `reply.go`: `Reply`, `ParseReply`, `NewReply` and their limits.
 - `status.go`: `Status`, `ParseStatus`.
-- `dsn.go`: `ParseDSN`, `DSN`, `Recipient`, `Recipient.Classify`, the
-  bounded MIME walk and the delivery-status field reader, and the DSN
-  limits.
+- `dsn.go`: `ParseDSN`, `DSN`, `Recipient`, `Recipient.Classify`,
+  `Anomaly`, the bounded MIME walk and the delivery-status field reader,
+  and the DSN limits.
 - `testdata/dsn/`: synthetic DSN fixtures, listed in its `README.md`.
 - `registry.go`: generated from the IANA registry XML; never edit by hand.
 - `docs/`: the documentation site (Hugo with the Hextra theme, its own

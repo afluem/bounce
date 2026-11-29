@@ -110,18 +110,47 @@ When the two disagree in class, or in an enhanced code that is not just
 more specific, the result carries a `status_diagnostic_mismatch` conflict,
 and the Status decides `Failure`.
 
-## Required fields
+## Deviations that are tolerated
 
-A recipient group needs Final-Recipient. A group without it, or one that
-repeats Final-Recipient, Action or Status with a different value, makes
-the DSN malformed. A missing Reporting-MTA is accepted: it is required by
-RFC 3464 section 3, but it does not change any recipient's outcome.
+Reporting systems do not all follow RFC 3464. When a deviation leaves the
+recipients readable, `ParseDSN` reads the notification and lists what it
+tolerated in `DSN.Anomalies`. Each entry has a `Kind` and a `Detail` that
+names the part, line, recipient group or field, never its content.
 
-A missing Action is accepted too, although RFC 3464 section 2.3.3 requires
-the field: Haraka omits Action and Status when it gives up without a reply
-from the remote server (no MX, no such domain, null MX). The recipient
-comes back with an empty `Action`, and its `Failure` is `unknown`.
+| Kind | What was tolerated | Seen from |
+|---|---|---|
+| `missing_field` | no Reporting-MTA, no Action, no Status, or no Final-Recipient when Original-Recipient identifies the recipient | Haraka (no Action or Status without a remote reply), McAfee appliances (Original-Recipient only) |
+| `invalid_value` | a Status that is not an enhanced code, a date that does not parse, a Diagnostic-Code without a type | SendGrid |
+| `field_syntax` | whitespace before the colon of a field; a line that is neither a field nor folded, read as part of the field before it | Mimecast, MessageLabs |
+| `grouping` | no empty line between the per-message fields and the first recipient's fields | Mimecast |
+| `part_skipped` | a part before the delivery-status part whose header or Content-Type cannot be parsed | Exchange Online reports with an unfolded header line |
 
-A part before the delivery-status part whose Content-Type cannot be parsed
-is skipped. A multipart entity with an unparseable Content-Type makes the
-DSN malformed, because its boundary is unknown.
+```go
+for _, a := range dsn.Anomalies {
+	log.Printf("dsn anomaly %s: %s", a.Kind, a.Detail)
+}
+```
+
+Anomalies do not change a classification. A recipient without an Action
+has `Failure` `unknown`; a Diagnostic-Code without a type is read as an
+SMTP reply when it starts with a reply code. At most 64 anomalies are kept
+per notification.
+
+For the `rfc822` address type and for an address without a type, the
+angle brackets around the address and a comment after it are removed, and
+a comment after an MTA name is removed too. The values as sent stay in
+`Fields`.
+
+## Input that is still malformed
+
+- A recipient group with neither Final-Recipient nor Original-Recipient.
+- A group that repeats Final-Recipient, Action or Status with a different
+  value, which is also what two recipients without an empty line between
+  them look like.
+- A line that is not a field at the start of a group.
+- A delivery-status part with no recipient group.
+- A multipart entity with an unparseable Content-Type, because its
+  boundary is unknown, and a report whose delivery-status part has a
+  header that cannot be parsed.
+- Control characters other than horizontal tab in the delivery-status
+  part.

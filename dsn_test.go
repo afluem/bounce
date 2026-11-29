@@ -2,6 +2,7 @@ package bounce
 
 import (
 	"bytes"
+	"cmp"
 	"errors"
 	"fmt"
 	"io"
@@ -81,6 +82,34 @@ var dsnCases = []struct {
 	{"returned-message.eml", "mail.example.com", []wantRecipient{
 		{"wendy@example.net", ActionFailed, "5.0.0", FailurePermanent, CategoryRecipientUnknown, RetryNo, SuppressionConsider, nil},
 	}},
+	{"mimecast.eml", "relay.example.com", []wantRecipient{
+		{"xavier@example.net", ActionFailed, "5.0.0", FailurePermanent, CategoryPolicy, RetryNo, SuppressionNo, nil},
+	}},
+	{"messagelabs.eml", "server-0.example.com", []wantRecipient{
+		{"yolanda@example.net", ActionFailed, "5.0.0", FailurePermanent, CategoryUnknown, RetryNo, SuppressionUnknown, nil},
+	}},
+	{"mcafee.eml", "", []wantRecipient{
+		{"zara@example.net", ActionFailed, "", FailurePermanent, CategoryUnknown, RetryNo, SuppressionUnknown, nil},
+	}},
+	{"office365-part-header.eml", "EXAMPLE0381.example.com", []wantRecipient{
+		{"adam@example.net", ActionFailed, "5.1.10", FailurePermanent, CategoryDomainUnknown, RetryNo, SuppressionConsider, nil},
+	}},
+	{"sendgrid.eml", "out.example.com", []wantRecipient{
+		{"bella@example.net", ActionFailed, "5.0.0", FailurePermanent, CategoryRecipientUnknown, RetryNo, SuppressionConsider, nil},
+	}},
+}
+
+var dsnAnomalies = map[string][]AnomalyKind{
+	"no-reporting-mta.eml":      {AnomalyMissingField},
+	"bad-status.eml":            {AnomalyInvalidValue},
+	"haraka-no-action.eml":      {AnomalyMissingField, AnomalyMissingField},
+	"no-status.eml":             {AnomalyMissingField, AnomalyMissingField, AnomalyMissingField},
+	"bad-part-header.eml":       {AnomalyPartSkipped},
+	"mimecast.eml":              {AnomalyFieldSyntax, AnomalyGrouping},
+	"messagelabs.eml":           {AnomalyFieldSyntax},
+	"mcafee.eml":                {AnomalyMissingField, AnomalyMissingField, AnomalyMissingField},
+	"office365-part-header.eml": {AnomalyPartSkipped},
+	"sendgrid.eml":              {AnomalyInvalidValue, AnomalyInvalidValue},
 }
 
 func readFixture(t *testing.T, name string) []byte {
@@ -117,8 +146,8 @@ func TestParseDSNFixtures(t *testing.T) {
 					for _, c := range res.Conflicts {
 						kinds = append(kinds, c.Kind)
 					}
-					if rcpt.FinalRecipient.Address != want.address || rcpt.Action != want.action || rcpt.Status.String() != want.status {
-						t.Errorf("recipient %d = %q %q %q, want %q %q %q", i, rcpt.FinalRecipient.Address, rcpt.Action, rcpt.Status, want.address, want.action, want.status)
+					if got := cmp.Or(rcpt.FinalRecipient.Address, rcpt.OriginalRecipient.Address); got != want.address || rcpt.Action != want.action || rcpt.Status.String() != want.status {
+						t.Errorf("recipient %d = %q %q %q, want %q %q %q", i, got, rcpt.Action, rcpt.Status, want.address, want.action, want.status)
 					}
 					if res.Failure != want.failure || res.Category != want.category || res.Retry != want.retry ||
 						res.Suppression != want.suppression || !reflect.DeepEqual(kinds, want.conflicts) {
@@ -186,6 +215,127 @@ func TestParseDSNFields(t *testing.T) {
 	r = d.Recipients[0]
 	if r.Diagnostic.Type != "x-postfix" || r.Diagnostic.Reply != nil || r.Fields[2] != (Field{"Status", "5.1"}) {
 		t.Errorf("bad-status recipient = %+v", r)
+	}
+}
+
+func TestParseDSNAnomalies(t *testing.T) {
+	seen := map[string]bool{}
+	for _, tt := range dsnCases {
+		seen[tt.file] = true
+		d, err := ParseDSN(bytes.NewReader(readFixture(t, tt.file)))
+		if err != nil {
+			t.Fatal(err)
+		}
+		var kinds []AnomalyKind
+		for _, a := range d.Anomalies {
+			kinds = append(kinds, a.Kind)
+			if a.Detail == "" || strings.Contains(a.Detail, "example.") {
+				t.Errorf("%s: anomaly detail is empty or exposes content: %q", tt.file, a.Detail)
+			}
+		}
+		if !reflect.DeepEqual(kinds, dsnAnomalies[tt.file]) {
+			t.Errorf("%s: anomalies = %+v, want kinds %v", tt.file, d.Anomalies, dsnAnomalies[tt.file])
+		}
+	}
+	for file := range dsnAnomalies {
+		if !seen[file] {
+			t.Errorf("dsnAnomalies names %s, which is not in dsnCases", file)
+		}
+	}
+
+	var b strings.Builder
+	b.WriteString("Final-Recipient: rfc822; a@example.net\r\nAction: failed\r\nStatus: 5.1.1\r\n")
+	for range 2 * maxAnomalies {
+		b.WriteString("\r\nFinal-Recipient: rfc822; a@example.net\r\n")
+	}
+	d, err := ParseDSN(strings.NewReader(report(b.String())))
+	if err != nil || len(d.Anomalies) != maxAnomalies {
+		t.Fatalf("%d anomalies, %v; want the cap of %d", len(d.Anomalies), err, maxAnomalies)
+	}
+}
+
+func TestParseDSNToleratedForms(t *testing.T) {
+	d, err := ParseDSN(bytes.NewReader(readFixture(t, "mimecast.eml")))
+	if err != nil {
+		t.Fatal(err)
+	}
+	r := d.Recipients[0]
+	if len(d.Fields) != 2 || d.Fields[1] != (Field{"Reporting-MTA", "dns;relay.example.com"}) || len(r.Fields) != 6 {
+		t.Errorf("mimecast per-message fields = %+v, recipient fields = %+v", d.Fields, r.Fields)
+	}
+	if r.FinalRecipient != (Address{"rfc/822", "xavier@example.net"}) || r.RemoteMTA != (MTA{Name: "example.net"}) || d.OriginalHeader.Get("Message-Id") != "<msg-0003@example.com>" {
+		t.Errorf("mimecast recipient = %+v, original %v", r, d.OriginalHeader)
+	}
+
+	d, err = ParseDSN(bytes.NewReader(readFixture(t, "messagelabs.eml")))
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := []string{"Please turn on SMTP Authentication in your mail client.", "mail0.example.com [203.0.113.21]:11111 is not permitted to", "relay through this server without authentication."}
+	if rp := d.Recipients[0].Diagnostic.Reply; rp == nil || rp.Code != 550 || !reflect.DeepEqual(rp.Lines, want) || len(d.Recipients[0].Fields) != 5 {
+		t.Errorf("messagelabs diagnostic = %+v, fields %+v", rp, d.Recipients[0].Fields)
+	}
+
+	d, err = ParseDSN(bytes.NewReader(readFixture(t, "mcafee.eml")))
+	if err != nil {
+		t.Fatal(err)
+	}
+	r = d.Recipients[0]
+	if r.FinalRecipient != (Address{}) || r.OriginalRecipient != (Address{Address: "zara@example.net"}) || r.Classify().Facts.Recipient != "zara@example.net" || len(d.Fields) != 0 {
+		t.Errorf("mcafee recipient = %+v, per-message %+v", r, d.Fields)
+	}
+
+	d, err = ParseDSN(bytes.NewReader(readFixture(t, "sendgrid.eml")))
+	if err != nil {
+		t.Fatal(err)
+	}
+	r = d.Recipients[0]
+	if r.FinalRecipient != (Address{"rfc822", "bella@example.net"}) || r.RemoteMTA != (MTA{"dns", "mx.example.net"}) || !d.ArrivalDate.IsZero() {
+		t.Errorf("sendgrid recipient = %+v, arrival %v", r, d.ArrivalDate)
+	}
+	if r.Diagnostic.Type != "" || r.Diagnostic.Reply == nil || r.Diagnostic.Reply.Status.String() != "5.1.1" || r.Fields[0] != (Field{"Final-Recipient", "rfc822; <bella@example.net>"}) {
+		t.Errorf("sendgrid diagnostic = %+v, fields %+v", r.Diagnostic, r.Fields)
+	}
+
+	forms := []struct {
+		field string
+		want  Address
+	}{
+		{"rfc822; a@example.net (Alice)", Address{"rfc822", "a@example.net"}},
+		{"rfc822; <a@example.net> (Alice)", Address{"rfc822", "a@example.net"}},
+		{"<a@example.net>", Address{"", "a@example.net"}},
+		{"RFC822;a@example.net", Address{"rfc822", "a@example.net"}},
+		{"utf-8; <a@example.net>", Address{"utf-8", "<a@example.net>"}},
+		{"x400; /C=US/ADMD= /PRMD=Example/S=Alice (x)", Address{"x400", "/C=US/ADMD= /PRMD=Example/S=Alice (x)"}},
+		{"rfc822; \"a (b)\"@example.net", Address{"rfc822", "\"a (b)\"@example.net"}},
+		{"rfc822; <>", Address{"rfc822", "<>"}},
+	}
+	for _, tt := range forms {
+		if got := parseAddress(tt.field); got != tt.want {
+			t.Errorf("parseAddress(%q) = %+v, want %+v", tt.field, got, tt.want)
+		}
+	}
+	diags := []struct {
+		field string
+		typ   string
+		text  string
+		reply bool
+		typed bool
+	}{
+		{"smtp; 550 5.1.1 User unknown", "smtp", "550 5.1.1 User unknown", true, true},
+		{"SMTP;550 5.1.1 User unknown; try again", "smtp", "550 5.1.1 User unknown; try again", true, true},
+		{"x-unix; 77", "x-unix", "77", false, true},
+		{"550 5.1.1 User unknown", "", "550 5.1.1 User unknown", true, false},
+		{"550 5.1.1 User unknown; try again", "", "550 5.1.1 User unknown; try again", true, false},
+		{"mailbox unavailable", "", "mailbox unavailable", false, false},
+		{"; 550 5.1.1 User unknown", "", "550 5.1.1 User unknown", true, false},
+		{"", "", "", false, false},
+	}
+	for _, tt := range diags {
+		got, typed := parseDiagnostic(tt.field)
+		if got.Type != tt.typ || got.Text != tt.text || (got.Reply != nil) != tt.reply || typed != tt.typed {
+			t.Errorf("parseDiagnostic(%q) = %+v typed=%v, want type %q text %q reply %v typed %v", tt.field, got, typed, tt.typ, tt.text, tt.reply, tt.typed)
+		}
 	}
 }
 
@@ -400,7 +550,17 @@ func TestParseDSNGenerated(t *testing.T) {
 		{"recipient limit", report(many(MaxRecipients)), nil, MaxRecipients},
 		{"over recipient limit", report(many(MaxRecipients + 1)), ErrTooLarge, 0},
 		{"over recipient limit without per-message fields", report(strings.TrimPrefix(many(MaxRecipients+1), "Reporting-MTA: dns; mx.example.com\r\n\r\n")), ErrTooLarge, 0},
-		{"invalid field name", report(oneRecipient + "Bad Field: x\r\n"), ErrMalformedDSN, 0},
+		{"line with an invalid field name continues the field before it", report(oneRecipient + "Bad Field: x\r\n"), nil, 1},
+		{"invalid field name at the start of a group", report(oneRecipient + "\r\nBad Field: secret-dave@example.com\r\n"), ErrMalformedDSN, 0},
+		{"line that starts with a colon at the start of a group", report(":secret-dave@example.com\r\n" + oneRecipient), ErrMalformedDSN, 0},
+		{"whitespace before the colon", report(strings.ReplaceAll(oneRecipient, ": ", " : ")), nil, 1},
+		{"group with neither recipient field", report(oneRecipient + "\r\nAction: failed\r\nRemote-MTA: dns; mx.example.net\r\n"), ErrMalformedDSN, 0},
+		{"original recipient only", report("Original-Recipient: rfc822; a@example.net\r\nAction: failed\r\nStatus: 5.1.1\r\n"), nil, 1},
+		{"two recipients in one group", report("Final-Recipient: rfc822; a@example.net\r\nAction: failed\r\nFinal-Recipient: rfc822; b@example.net\r\nAction: failed\r\n"), ErrMalformedDSN, 0},
+		{"unparseable header in the part before the report", strings.Replace(report(oneRecipient), "Content-Type: text/plain\r\n", "Content-Type: text/plain\r\nsecret-erin@example.com\r\n", 1), nil, 1},
+		{"unparseable header in the delivery-status part", strings.Replace(report(oneRecipient), "Content-Type: message/delivery-status\r\n", "Content-Type: message/delivery-status\r\nsecret-erin@example.com\r\n", 1), ErrMalformedDSN, 0},
+		{"unparseable header in the delivery-status part of an undeclared report", strings.Replace(strings.Replace(report(oneRecipient), "report-type=delivery-status; ", "", 1), "Content-Type: message/delivery-status\r\n", "Content-Type: message/delivery-status\r\nsecret-erin@example.com\r\n", 1), ErrMalformedDSN, 0},
+		{"skipped part longer than the line limit", strings.Replace(report(oneRecipient), "Content-Type: text/plain\r\n\r\nx\r\n", "Content-Type: text/plain\r\nsecret-erin@example.com\r\n\r\n"+strings.Repeat("x\r\n", maxSkippedLines+1), 1), ErrMalformedDSN, 0},
 		{"repeated action with another value", report(oneRecipient + "Action: delivered\r\n"), ErrMalformedDSN, 0},
 		{"repeated status with another value", report(oneRecipient + "Status: 5.7.1\r\n"), ErrMalformedDSN, 0},
 		{"repeated action with the same value", report(oneRecipient + "action: FAILED\r\n"), nil, 1},
@@ -418,7 +578,8 @@ func TestParseDSNGenerated(t *testing.T) {
 		{"field too large", report("Reporting-MTA: dns; mx.example.com\r\n\r\nFinal-Recipient: rfc822; a@example.net\r\nAction: failed\r\nDiagnostic-Code: smtp; 550 " + strings.Repeat("z", MaxFieldBytes) + "\r\n"), ErrTooLarge, 0},
 		{"folded field too large", report("Reporting-MTA: dns; mx.example.com\r\n\r\nFinal-Recipient: rfc822; a@example.net\r\nAction: failed\r\nDiagnostic-Code: smtp; 550 a\r\n" + strings.Repeat(" "+strings.Repeat("z", 1000)+"\r\n", 70)), ErrTooLarge, 0},
 		{"control character", report(strings.Replace(oneRecipient, "Status: 5.1.1", "Status: 5.1.1\x1b[2J", 1)), ErrMalformedDSN, 0},
-		{"not a field", report(oneRecipient + "garbage line\r\n"), ErrMalformedDSN, 0},
+		{"line that is not a field continues the field before it", report(oneRecipient + "garbage line\r\n"), nil, 1},
+		{"line that is not a field at the start of a group", report(oneRecipient + "\r\ngarbage secret-dave@example.com\r\n"), ErrMalformedDSN, 0},
 		{"continuation first", report(" continued\r\n" + oneRecipient), ErrMalformedDSN, 0},
 		{"no recipients", report("Reporting-MTA: dns; mx.example.com\r\n"), ErrMalformedDSN, 0},
 		{"no action", report("Final-Recipient: rfc822; a@example.net\r\nStatus: 5.1.1\r\n"), nil, 1},
@@ -562,6 +723,9 @@ func FuzzParseDSN(f *testing.F) {
 		}
 		if len(d.Recipients) == 0 || len(d.Recipients) > MaxRecipients {
 			t.Fatalf("%d recipients", len(d.Recipients))
+		}
+		if len(d.Anomalies) > maxAnomalies {
+			t.Fatalf("%d anomalies", len(d.Anomalies))
 		}
 		for _, r := range d.Recipients {
 			if rp := r.Diagnostic.Reply; rp != nil && (len(rp.Lines) == 0 || len(rp.Lines) > MaxReplyLines) {

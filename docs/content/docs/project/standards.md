@@ -29,10 +29,15 @@ Status checked on rfc-editor.org, datatracker.ietf.org and iana.org on
 - RFC 5321 section 4.5.3.1.10 asks clients to treat 552 for too many
   recipients as temporary. 5321bis drops that advice and Postfix does not
   apply it. bounce does not apply it either.
-- RFC 3464 section 3 requires Reporting-MTA. A DSN without it is accepted,
-  because the recipient outcomes are still valid.
-- RFC 3464 section 2.3.3 requires Action. A recipient group without it is
-  accepted with `Failure` `unknown`, because Haraka sends such groups.
+- RFC 3464 requires Reporting-MTA (section 3), Final-Recipient, Action and
+  Status (section 2.3). A DSN without Reporting-MTA, a recipient group
+  without Action or Status, and a group identified by Original-Recipient
+  alone are accepted and listed in `DSN.Anomalies`, because Haraka,
+  Mimecast and McAfee appliances send such reports and the recipient
+  outcomes are still readable.
+- RFC 3464 section 2.1.1 lets comments appear in field values. bounce
+  removes a comment after an `rfc822` address or an MTA name and leaves
+  other values as sent.
 - When a reporting MTA joins a multiline reply into one Diagnostic-Code
   line, bounce splits it back into lines at each later occurrence of the
   same reply code, so differing enhanced codes still produce a conflict.

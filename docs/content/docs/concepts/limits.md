@@ -34,10 +34,17 @@ read only as far as the internal buffers read ahead (a few KiB), and a
   delivery-status part.
 - Reply lines with different reply codes, or with continuation markers out
   of place (RFC 5321 section 4.2).
-- Delivery-status lines that are neither a field nor a folded
-  continuation.
+- A delivery-status line that is not a field at the start of a group. In
+  any other position it is read as part of the field before it and listed
+  in `DSN.Anomalies`.
 - A recipient group that repeats Final-Recipient, Action or Status with a
-  different value.
+  different value, or that has neither Final-Recipient nor
+  Original-Recipient.
+
+[Processing DSNs](../../guides/processing-dsns/) lists the deviations that
+are tolerated and reported in `DSN.Anomalies`, of which at most 64 are
+kept. Skipping parts whose header cannot be parsed stops after 10000
+lines per notification; past that the DSN is malformed.
 
 ## What a result contains
 

@@ -91,6 +91,9 @@ message you sent, `dsn.Header` holds the header of the notification (its
 `To` field carries your VERP address) and `dsn.OriginalHeader` holds the
 header of the returned message when the report carries it (its
 `Message-ID`, for example). The body of the returned message is not read.
+Deviations from RFC 3464 that leave the recipients readable, such as a
+missing Action or whitespace before a colon, are tolerated and listed in
+`dsn.Anomalies`.
 Input is capped at 4 MiB, 8 MIME levels, 64 parts per level, 1000
 recipients, 10000 fields and 64 KiB of returned-message header.
 

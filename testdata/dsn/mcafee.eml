@@ -1,0 +1,20 @@
+From: postmaster@gw.example.com
+To: sender@example.com
+Subject: Undeliverable mail
+MIME-Version: 1.0
+Content-Type: multipart/report; report-type=delivery-status; boundary="mf"
+
+--mf
+Content-Type: text/plain; charset=us-ascii
+
+The following message could not be delivered.
+
+--mf
+Content-Type: message/delivery-status; name="deliverystatus.txt"
+
+Original-Recipient: <zara@example.net>
+Action: failed
+Diagnostic-Code: smtp; 550 Unknown user zara@example.net
+Remote-MTA: 203.0.113.92
+
+--mf--

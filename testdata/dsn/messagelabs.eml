@@ -1,0 +1,26 @@
+From: MAILER-DAEMON@server-0.example.com
+To: sender@example.com
+Subject: failure notice
+MIME-Version: 1.0
+Content-Type: multipart/report; report-type=delivery-status; boundary="ml"
+
+--ml
+Content-Type: text/plain; charset=us-ascii
+
+This is the mail delivery agent at server-0.example.com.
+
+--ml
+Content-Type: message/delivery-status
+
+Arrival-Date: Sat, 28 Nov 2026 12:00:00 +0000
+Reporting-MTA: dns; server-0.example.com
+
+Last-Attempt-Date: Sat, 28 Nov 2026 12:00:05 +0000
+Diagnostic-Code: smtp; 550-Please turn on SMTP Authentication in your mail client.
+550-mail0.example.com [203.0.113.21]:11111 is not permitted to
+550 relay through this server without authentication.
+Status: 5.0.0
+Action: failed
+Final-Recipient: rfc822; yolanda@example.net
+
+--ml--

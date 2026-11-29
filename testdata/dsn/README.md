@@ -22,6 +22,11 @@ from that provider's public documentation. None comes from a real mailbox.
 | `haraka-no-action.eml` | Haraka-style group with Final-Recipient only (no Action, no Status), followed by a complete group |
 | `no-status.eml` | three groups without Status: delivered with a 550 Diagnostic-Code, failed with a 250 one, failed with a 550 5.1.1 one |
 | `bad-part-header.eml` | text part whose Content-Type has no semicolon before its parameter |
+| `mimecast.eml` | Mimecast-style part: whitespace before every colon, per-message and recipient fields in one group, an `rfc/822` address type, a pseudo-field |
+| `messagelabs.eml` | multiline Diagnostic-Code whose continuation lines start in column 0, with Final-Recipient last |
+| `mcafee.eml` | one group with Original-Recipient in angle brackets and no Final-Recipient, Status or Reporting-MTA |
+| `office365-part-header.eml` | text part with a header line that is not a field, as in Exchange Online reports with an unfolded header |
+| `sendgrid.eml` | Diagnostic-Code without a type, an Arrival-Date that is not a date, Final-Recipient in angle brackets, a comment after Remote-MTA |
 | `returned-message.eml` | Exim-style report with a VERP address in To, References, X-Failed-Recipients and a message/rfc822 part with the returned message |
 | `mdn.eml` | read receipt (message disposition notification), not a DSN |
 | `plain.eml` | plain-text bounce, not a DSN |

@@ -2,6 +2,7 @@ package bounce
 
 import (
 	"bufio"
+	"cmp"
 	"encoding/base64"
 	"errors"
 	"fmt"
@@ -65,6 +66,42 @@ const (
 	ActionExpanded  Action = "expanded"  // delivered to an alias or list and expanded
 )
 
+// AnomalyKind names a deviation from RFC 3464 or RFC 6522 that ParseDSN
+// tolerated.
+type AnomalyKind string
+
+// Anomaly kinds.
+const (
+	// AnomalyPartSkipped: a MIME part before the delivery-status part has
+	// a header or a Content-Type that cannot be parsed, and was skipped.
+	AnomalyPartSkipped AnomalyKind = "part_skipped"
+	// AnomalyFieldSyntax: a line of the delivery-status part is not a
+	// well-formed field. It has whitespace between the field name and the
+	// colon, or it is neither a field nor a folded line and was read as a
+	// continuation of the field before it.
+	AnomalyFieldSyntax AnomalyKind = "field_syntax"
+	// AnomalyGrouping: no empty line separates the per-message fields from
+	// the fields of the first recipient.
+	AnomalyGrouping AnomalyKind = "grouping"
+	// AnomalyMissingField: a field that RFC 3464 requires is absent:
+	// Reporting-MTA, Final-Recipient (Original-Recipient then identifies
+	// the recipient), Action or Status.
+	AnomalyMissingField AnomalyKind = "missing_field"
+	// AnomalyInvalidValue: a value cannot be read as RFC 3464 defines it: a
+	// Status that is not an enhanced status code, a date that does not
+	// parse, or a Diagnostic-Code without a type.
+	AnomalyInvalidValue AnomalyKind = "invalid_value"
+)
+
+// Anomaly is one deviation that ParseDSN tolerated instead of rejecting
+// the notification. Detail names the part, the line, the recipient group
+// or the field, never its content. Anomalies do not change a
+// classification.
+type Anomaly struct {
+	Kind   AnomalyKind `json:"kind"`
+	Detail string      `json:"detail"`
+}
+
 // Field is one DSN field as sent, with folded lines joined by a space.
 type Field struct {
 	Name  string `json:"name"`
@@ -72,14 +109,19 @@ type Field struct {
 }
 
 // Address is a typed address field, such as "rfc822; alice@example.com".
-// Type is lowercased; Address is kept as sent, including RFC 6533 utf-8
-// encodings, which are not decoded.
+// Type is lowercased. For the rfc822 type and for a value without a type,
+// Address is the address without the angle brackets around it and without
+// a comment after it. For any other type it is kept as sent, including RFC
+// 6533 utf-8 encodings, which are not decoded. The value as sent is in
+// Fields.
 type Address struct {
 	Type    string `json:"type,omitempty"`
 	Address string `json:"address"`
 }
 
-// MTA is a typed MTA name field, such as "dns; mx.example.com".
+// MTA is a typed MTA name field, such as "dns; mx.example.com". A comment
+// after the name, such as an IP address in parentheses, is not part of
+// Name; the value as sent is in Fields.
 type MTA struct {
 	Type string `json:"type,omitempty"`
 	Name string `json:"name"`
@@ -92,11 +134,12 @@ type Diagnostic struct {
 	Type string `json:"type,omitempty"`
 	// Text is the diagnostic after the type, with folded lines joined.
 	Text string `json:"text,omitempty"`
-	// Reply is the SMTP reply in Text when Type is "smtp" and Text starts
-	// with a valid reply code; nil otherwise. A multiline reply that the
-	// reporting MTA flattened into one line is split back into lines at
-	// each later occurrence of the same reply code; one that splits into
-	// more than MaxReplyLines lines is not parsed and Reply is nil.
+	// Reply is the SMTP reply in Text when Text starts with a valid reply
+	// code and Type is "smtp" or the field has no type; nil otherwise. A
+	// multiline reply that the reporting MTA flattened into one line is
+	// split back into lines at each later occurrence of the same reply
+	// code; one that splits into more than MaxReplyLines lines is not
+	// parsed and Reply is nil.
 	Reply *Reply `json:"reply,omitempty"`
 }
 
@@ -121,6 +164,11 @@ type DSN struct {
 	Fields             []Field     `json:"fields"`
 	Recipients         []Recipient `json:"recipients"`
 
+	// Anomalies lists the deviations from RFC 3464 and RFC 6522 that were
+	// tolerated while reading this notification, in the order found; at
+	// most 64 are kept. It is empty for a notification that follows both.
+	Anomalies []Anomaly `json:"anomalies,omitempty"`
+
 	// OriginalHeader is the header of the returned message (RFC 6522
 	// section 3), such as its Message-ID, with values kept as sent like
 	// those of Header. It is read from the part that follows the
@@ -135,7 +183,9 @@ type DSN struct {
 // Recipient is one per-recipient group of a DSN.
 type Recipient struct {
 	OriginalRecipient Address `json:"original_recipient,omitzero"`
-	FinalRecipient    Address `json:"final_recipient"`
+	// FinalRecipient is the Final-Recipient field; the zero Address when
+	// the group has none and OriginalRecipient identifies the recipient.
+	FinalRecipient Address `json:"final_recipient"`
 	// Action is the Action field; "" when the group has none, as in the
 	// reports Haraka sends for a failure without a remote reply.
 	Action Action `json:"action"`
@@ -170,7 +220,7 @@ func (r Recipient) Classify() Result {
 		dsn:       true,
 		action:    r.Action,
 		status:    r.Status,
-		recipient: r.FinalRecipient.Address,
+		recipient: cmp.Or(r.FinalRecipient.Address, r.OriginalRecipient.Address),
 	})
 }
 
@@ -186,16 +236,22 @@ func (r Recipient) Classify() Result {
 //
 // Errors wrap ErrNotDSN, ErrMalformedDSN or ErrTooLarge and name the line
 // or part, never its content; an error returned by r is returned
-// unchanged. A recipient group without Final-Recipient is malformed; a
-// missing Reporting-MTA, a missing Action and a missing or invalid Status
-// are not.
+// unchanged.
+//
+// Deviations that leave the recipients readable are tolerated and listed
+// in DSN.Anomalies: a missing Reporting-MTA, Action or Status, an invalid
+// Status, a group identified by Original-Recipient alone, fields with
+// whitespace before the colon, unfolded continuation lines, and a part
+// whose header cannot be parsed. A recipient group with neither
+// Final-Recipient nor Original-Recipient is malformed.
 func ParseDSN(r io.Reader) (*DSN, error) {
 	lr := &limitReader{r: r, left: MaxDSNBytes}
 	msg, err := mail.ReadMessage(bufio.NewReader(lr))
 	if err != nil {
 		return nil, lr.wrap(err, "message header")
 	}
-	w := walker{lr: lr}
+	an := &anomalies{}
+	w := walker{lr: lr, an: an}
 	found, err := w.find(textproto.MIMEHeader(msg.Header), msg.Body, 0)
 	if err != nil {
 		return nil, err
@@ -203,6 +259,9 @@ func ParseDSN(r io.Reader) (*DSN, error) {
 	if !found {
 		if w.declared {
 			return nil, fmt.Errorf("%w: multipart/report declares delivery-status but has no delivery-status part", ErrMalformedDSN)
+		}
+		if w.skipped > 0 {
+			return nil, fmt.Errorf("%w: no delivery-status part among the parts whose header can be parsed", ErrMalformedDSN)
 		}
 		switch w.otherReport {
 		case "":
@@ -213,11 +272,11 @@ func ParseDSN(r io.Reader) (*DSN, error) {
 		}
 		return nil, fmt.Errorf("%w: no message/delivery-status part", ErrNotDSN)
 	}
-	d, err := parseDeliveryStatus(w.status)
+	d, err := parseDeliveryStatus(w.status, an)
 	if err != nil {
 		return nil, err
 	}
-	d.Header, d.OriginalHeader = msg.Header, w.original
+	d.Header, d.OriginalHeader, d.Anomalies = msg.Header, w.original, an.list
 	return d, nil
 }
 
@@ -273,6 +332,8 @@ type walker struct {
 	status      []byte
 	statusDepth int
 	original    mail.Header
+	an          *anomalies
+	skipped     int
 }
 
 func (w *walker) find(h textproto.MIMEHeader, body io.Reader, depth int) (bool, error) {
@@ -285,6 +346,9 @@ func (w *walker) find(h textproto.MIMEHeader, body io.Reader, depth int) (bool, 
 		mt, params = bareMediaType(ct), nil
 		if strings.HasPrefix(mt, "multipart/") {
 			return false, fmt.Errorf("%w: invalid Content-Type at MIME depth %d", ErrMalformedDSN, depth)
+		}
+		if mt != "message/delivery-status" && mt != "message/global-delivery-status" {
+			w.an.add(AnomalyPartSkipped, "a part at MIME depth %d has a Content-Type that cannot be parsed", depth)
 		}
 	}
 	switch {
@@ -316,17 +380,30 @@ func (w *walker) find(h textproto.MIMEHeader, body io.Reader, depth int) (bool, 
 			return false, fmt.Errorf("%w: %s at MIME depth %d has no boundary", ErrMalformedDSN, mt, depth)
 		}
 		mr := multipart.NewReader(body, boundary)
-		for i := 0; ; i++ {
+		parts, skipping := 0, false
+		for {
 			p, err := mr.NextRawPart()
 			if errors.Is(err, io.EOF) {
 				return false, nil
 			}
-			if err != nil {
-				return false, w.lr.wrap(err, fmt.Sprintf("part %d at MIME depth %d", i+1, depth+1))
+			if err != nil && (w.lr.exceeded || w.lr.err != nil || errors.Is(err, io.ErrUnexpectedEOF) || w.skipped >= maxSkippedLines) {
+				return false, w.lr.wrap(err, fmt.Sprintf("part %d at MIME depth %d", parts+1, depth+1))
 			}
-			if i >= MaxMIMEParts {
+			if err == nil || !skipping {
+				parts++
+			}
+			if parts > MaxMIMEParts {
 				return false, fmt.Errorf("%w: more than %d parts at MIME depth %d", ErrTooLarge, MaxMIMEParts, depth+1)
 			}
+			if err != nil {
+				if !skipping {
+					w.an.add(AnomalyPartSkipped, "part %d at MIME depth %d has a header that cannot be parsed", parts, depth+1)
+				}
+				skipping = true
+				w.skipped++
+				continue
+			}
+			skipping = false
 			found, err := w.find(p.Header, p, depth+1)
 			if err != nil {
 				return false, err
@@ -417,8 +494,23 @@ type rawField struct {
 	value string
 }
 
-func parseDeliveryStatus(data []byte) (*DSN, error) {
-	groups, err := readGroups(string(data))
+const (
+	maxAnomalies    = 64
+	maxSkippedLines = 10000
+)
+
+type anomalies struct {
+	list []Anomaly
+}
+
+func (a *anomalies) add(kind AnomalyKind, format string, args ...any) {
+	if len(a.list) < maxAnomalies {
+		a.list = append(a.list, Anomaly{Kind: kind, Detail: fmt.Sprintf(format, args...)})
+	}
+}
+
+func parseDeliveryStatus(data []byte, an *anomalies) (*DSN, error) {
+	groups, err := readGroups(string(data), an)
 	if err != nil {
 		return nil, err
 	}
@@ -426,23 +518,36 @@ func parseDeliveryStatus(data []byte) (*DSN, error) {
 		return nil, fmt.Errorf("%w: the delivery-status part has no fields", ErrMalformedDSN)
 	}
 	d := &DSN{Fields: []Field{}, Recipients: []Recipient{}}
-	if !hasField(groups[0], "Final-Recipient") {
-		for _, f := range groups[0] {
-			d.Fields = append(d.Fields, Field{Name: f.name, Value: f.value})
-			switch {
-			case strings.EqualFold(f.name, "Reporting-MTA") && d.ReportingMTA.Name == "":
-				d.ReportingMTA = parseMTA(f.value)
-			case strings.EqualFold(f.name, "DSN-Gateway") && d.DSNGateway.Name == "":
-				d.DSNGateway = parseMTA(f.value)
-			case strings.EqualFold(f.name, "Received-From-MTA") && d.ReceivedFromMTA.Name == "":
-				d.ReceivedFromMTA = parseMTA(f.value)
-			case strings.EqualFold(f.name, "Original-Envelope-Id") && d.OriginalEnvelopeID == "":
-				d.OriginalEnvelopeID = f.value
-			case strings.EqualFold(f.name, "Arrival-Date") && d.ArrivalDate.IsZero():
-				d.ArrivalDate = parseDate(f.value)
+	perMessage := groups[0]
+	if hasField(groups[0], "Final-Recipient") || hasField(groups[0], "Original-Recipient") {
+		n := perMessagePrefix(groups[0])
+		perMessage, groups[0] = groups[0][:n], groups[0][n:]
+		if n > 0 {
+			an.add(AnomalyGrouping, "per-message fields and the fields of recipient group 1 are not separated by an empty line")
+		}
+	} else {
+		groups = groups[1:]
+	}
+	for _, f := range perMessage {
+		d.Fields = append(d.Fields, Field{Name: f.name, Value: f.value})
+		switch {
+		case strings.EqualFold(f.name, "Reporting-MTA") && d.ReportingMTA.Name == "":
+			d.ReportingMTA = parseMTA(f.value)
+		case strings.EqualFold(f.name, "DSN-Gateway") && d.DSNGateway.Name == "":
+			d.DSNGateway = parseMTA(f.value)
+		case strings.EqualFold(f.name, "Received-From-MTA") && d.ReceivedFromMTA.Name == "":
+			d.ReceivedFromMTA = parseMTA(f.value)
+		case strings.EqualFold(f.name, "Original-Envelope-Id") && d.OriginalEnvelopeID == "":
+			d.OriginalEnvelopeID = f.value
+		case strings.EqualFold(f.name, "Arrival-Date") && d.ArrivalDate.IsZero():
+			var ok bool
+			if d.ArrivalDate, ok = parseDate(f.value); !ok {
+				an.add(AnomalyInvalidValue, "Arrival-Date is not a date")
 			}
 		}
-		groups = groups[1:]
+	}
+	if d.ReportingMTA.Name == "" {
+		an.add(AnomalyMissingField, "no Reporting-MTA field")
 	}
 	if len(groups) == 0 {
 		return nil, fmt.Errorf("%w: no recipient fields", ErrMalformedDSN)
@@ -451,7 +556,7 @@ func parseDeliveryStatus(data []byte) (*DSN, error) {
 		return nil, fmt.Errorf("%w: %d recipient groups, limit %d", ErrTooLarge, len(groups), MaxRecipients)
 	}
 	for i, g := range groups {
-		rcpt, err := parseRecipient(g)
+		rcpt, err := parseRecipient(g, i+1, an)
 		if err != nil {
 			return nil, fmt.Errorf("%w: recipient group %d %s", ErrMalformedDSN, i+1, err.Error())
 		}
@@ -460,7 +565,24 @@ func parseDeliveryStatus(data []byte) (*DSN, error) {
 	return d, nil
 }
 
-func readGroups(s string) ([][]rawField, error) {
+func perMessagePrefix(g []rawField) int {
+	known := false
+	for i, f := range g {
+		switch strings.ToLower(f.name) {
+		case "reporting-mta", "dsn-gateway", "received-from-mta", "original-envelope-id", "arrival-date":
+			known = true
+		case "original-recipient", "final-recipient", "action", "status", "remote-mta", "diagnostic-code",
+			"last-attempt-date", "final-log-id", "will-retry-until":
+			if known {
+				return i
+			}
+			return 0
+		}
+	}
+	return 0
+}
+
+func readGroups(s string, an *anomalies) ([][]rawField, error) {
 	var groups [][]rawField
 	var cur []rawField
 	var folds [][]string
@@ -474,6 +596,7 @@ func readGroups(s string) ([][]rawField, error) {
 		cur, folds = nil, nil
 	}
 	size, fields, n := 0, 0, -1
+	spaced, unfolded := false, false
 	for line := range strings.Lines(s) {
 		n++
 		line = strings.TrimSuffix(strings.TrimSuffix(line, "\n"), "\r")
@@ -486,9 +609,21 @@ func readGroups(s string) ([][]rawField, error) {
 			flush()
 			continue
 		}
-		if line[0] == ' ' || line[0] == '\t' {
+		folded := line[0] == ' ' || line[0] == '\t'
+		colon, name := strings.IndexByte(line, ':'), ""
+		if !folded && colon > 0 {
+			name = strings.TrimRight(line[:colon], " \t")
+		}
+		if folded || name == "" || !validFieldName(name) {
 			if len(cur) == 0 {
-				return nil, fmt.Errorf("%w: line %d of the delivery-status part continues no field", ErrMalformedDSN, n+1)
+				if folded {
+					return nil, fmt.Errorf("%w: line %d of the delivery-status part continues no field", ErrMalformedDSN, n+1)
+				}
+				return nil, fmt.Errorf("%w: line %d of the delivery-status part is not a field", ErrMalformedDSN, n+1)
+			}
+			if !folded && !unfolded {
+				unfolded = true
+				an.add(AnomalyFieldSyntax, "line %d of the delivery-status part is not a field; it and any later such line continue the field before them", n+1)
 			}
 			size += len(line)
 			if size > MaxFieldBytes {
@@ -498,9 +633,9 @@ func readGroups(s string) ([][]rawField, error) {
 			folds[last] = append(folds[last], strings.TrimSpace(line))
 			continue
 		}
-		colon := strings.IndexByte(line, ':')
-		if colon <= 0 || !validFieldName(line[:colon]) {
-			return nil, fmt.Errorf("%w: line %d of the delivery-status part is not a field", ErrMalformedDSN, n+1)
+		if len(name) != colon && !spaced {
+			spaced = true
+			an.add(AnomalyFieldSyntax, "line %d of the delivery-status part has whitespace before the colon; later such lines are not listed", n+1)
 		}
 		size = len(line)
 		if size > MaxFieldBytes {
@@ -510,7 +645,7 @@ func readGroups(s string) ([][]rawField, error) {
 		if fields > MaxFields {
 			return nil, fmt.Errorf("%w: more than %d fields in the delivery-status part", ErrTooLarge, MaxFields)
 		}
-		cur = append(cur, rawField{name: line[:colon]})
+		cur = append(cur, rawField{name: name})
 		folds = append(folds, []string{line[colon+1:]})
 		if len(groups) > MaxRecipients+1 {
 			return nil, fmt.Errorf("%w: more than %d recipient groups", ErrTooLarge, MaxRecipients)
@@ -541,51 +676,69 @@ func hasField(g []rawField, name string) bool {
 	return false
 }
 
-func parseRecipient(g []rawField) (Recipient, error) {
+func parseRecipient(g []rawField, group int, an *anomalies) (Recipient, error) {
 	r := Recipient{Fields: make([]Field, 0, len(g))}
 	var haveFinal, haveAction, haveStatus, haveDiag bool
 	first := map[string]string{}
+	date := func(dst *time.Time, f rawField) {
+		var ok bool
+		if *dst, ok = parseDate(f.value); !ok {
+			an.add(AnomalyInvalidValue, "recipient group %d has a %s that is not a date", group, textproto.CanonicalMIMEHeaderKey(f.name))
+		}
+	}
 	for _, f := range g {
 		r.Fields = append(r.Fields, Field{Name: f.name, Value: f.value})
 		name := strings.ToLower(f.name)
 		switch name {
 		case "final-recipient", "action", "status":
 			if prev, ok := first[name]; ok && !strings.EqualFold(prev, f.value) {
-				return Recipient{}, fmt.Errorf("repeats %s with a different value", f.name)
+				return Recipient{}, fmt.Errorf("repeats %s with a different value", textproto.CanonicalMIMEHeaderKey(f.name))
 			}
 			first[name] = f.value
 		}
 		switch {
 		case name == "final-recipient" && !haveFinal:
 			haveFinal = true
-			typ, val := splitTyped(f.value)
-			r.FinalRecipient = Address{Type: typ, Address: val}
+			r.FinalRecipient = parseAddress(f.value)
 		case name == "original-recipient" && r.OriginalRecipient.Address == "":
-			typ, val := splitTyped(f.value)
-			r.OriginalRecipient = Address{Type: typ, Address: val}
+			r.OriginalRecipient = parseAddress(f.value)
 		case name == "action" && !haveAction:
 			haveAction = true
 			r.Action = Action(strings.ToLower(firstToken(f.value)))
 		case name == "status" && !haveStatus:
 			haveStatus = true
-			if st, err := ParseStatus(firstToken(f.value)); err == nil {
-				r.Status = st
+			st, err := ParseStatus(firstToken(f.value))
+			if err != nil {
+				an.add(AnomalyInvalidValue, "recipient group %d has a Status that is not an enhanced status code", group)
 			}
+			r.Status = st
 		case name == "remote-mta" && r.RemoteMTA.Name == "":
 			r.RemoteMTA = parseMTA(f.value)
 		case name == "diagnostic-code" && !haveDiag:
 			haveDiag = true
-			r.Diagnostic = parseDiagnostic(f.value)
+			var typed bool
+			if r.Diagnostic, typed = parseDiagnostic(f.value); !typed {
+				an.add(AnomalyInvalidValue, "recipient group %d has a Diagnostic-Code without a type", group)
+			}
 		case name == "last-attempt-date" && r.LastAttemptDate.IsZero():
-			r.LastAttemptDate = parseDate(f.value)
+			date(&r.LastAttemptDate, f)
 		case name == "will-retry-until" && r.WillRetryUntil.IsZero():
-			r.WillRetryUntil = parseDate(f.value)
+			date(&r.WillRetryUntil, f)
 		case name == "final-log-id" && r.FinalLogID == "":
 			r.FinalLogID = f.value
 		}
 	}
-	if !haveFinal || r.FinalRecipient.Address == "" {
-		return Recipient{}, errors.New("has no Final-Recipient")
+	if r.FinalRecipient.Address == "" {
+		if r.OriginalRecipient.Address == "" {
+			return Recipient{}, errors.New("has no Final-Recipient")
+		}
+		an.add(AnomalyMissingField, "recipient group %d has no Final-Recipient; Original-Recipient identifies the recipient", group)
+	}
+	if r.Action == "" {
+		an.add(AnomalyMissingField, "recipient group %d has no Action", group)
+	}
+	if !haveStatus {
+		an.add(AnomalyMissingField, "recipient group %d has no Status", group)
 	}
 	return r, nil
 }
@@ -598,9 +751,31 @@ func splitTyped(v string) (string, string) {
 	return strings.ToLower(strings.TrimSpace(typ)), strings.TrimSpace(val)
 }
 
+func parseAddress(v string) Address {
+	typ, addr := splitTyped(v)
+	if typ == "" || typ == "rfc822" {
+		addr = stripComment(addr)
+		if len(addr) > 2 && addr[0] == '<' && addr[len(addr)-1] == '>' {
+			addr = strings.TrimSpace(addr[1 : len(addr)-1])
+		}
+	}
+	return Address{Type: typ, Address: addr}
+}
+
 func parseMTA(v string) MTA {
 	typ, name := splitTyped(v)
-	return MTA{Type: typ, Name: name}
+	return MTA{Type: typ, Name: stripComment(name)}
+}
+
+func stripComment(s string) string {
+	if strings.HasSuffix(s, ")") {
+		if i := strings.IndexAny(s, " \t"); i >= 0 {
+			if j := strings.IndexByte(s[i:], '('); j >= 0 && strings.TrimSpace(s[i:i+j]) == "" {
+				return s[:i]
+			}
+		}
+	}
+	return s
 }
 
 func firstToken(v string) string {
@@ -621,21 +796,30 @@ func firstToken(v string) string {
 	return v
 }
 
-func parseDate(v string) time.Time {
+func parseDate(v string) (time.Time, bool) {
 	t, err := mail.ParseDate(v)
 	if err != nil {
-		return time.Time{}
+		return time.Time{}, false
 	}
-	return t
+	return t, true
 }
 
-func parseDiagnostic(v string) Diagnostic {
-	typ, text := splitTyped(v)
-	d := Diagnostic{Type: typ, Text: text}
-	if typ == "smtp" {
-		d.Reply = diagnosticReply(text)
+func parseDiagnostic(v string) (Diagnostic, bool) {
+	typ, text, ok := strings.Cut(v, ";")
+	typ = strings.ToLower(strings.TrimSpace(typ))
+	if !ok || typ == "" || strings.ContainsAny(typ, " \t") {
+		if !ok || typ != "" {
+			text = v
+		}
+		d := Diagnostic{Text: strings.TrimSpace(text)}
+		d.Reply = diagnosticReply(d.Text)
+		return d, false
 	}
-	return d
+	d := Diagnostic{Type: typ, Text: strings.TrimSpace(text)}
+	if typ == "smtp" {
+		d.Reply = diagnosticReply(d.Text)
+	}
+	return d, true
 }
 
 func diagnosticReply(text string) *Reply {

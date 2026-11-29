@@ -49,6 +49,8 @@ An error from the `io.Reader` passed to `ParseDSN` is returned as is.
 - `DSN`, `Recipient`, `Address`, `MTA`, `Diagnostic`, `Field`, `Action`.
   `DSN.Header` and `DSN.OriginalHeader` are `mail.Header` values: the
   header of the notification and of the returned message.
+  `DSN.Anomalies []Anomaly` lists the deviations from RFC 3464 that were
+  tolerated; `Anomaly` has `Kind` (an `AnomalyKind`) and `Detail`.
 - `Stage`, `Failure`, `Category`, `Retry`, `Suppression`, `Source`,
   `ConflictKind`: string types. The value of each constant is also its
   JSON and `%v` form.
