@@ -11,6 +11,9 @@ any contradiction it found. Retry and suppression come back as separate,
 conservative recommendations. It is a Go library with no dependencies
 outside the standard library.
 
+[Documentation](https://ehloguild.github.io/bounce/) |
+[Quickstart](https://ehloguild.github.io/bounce/docs/quickstart/) |
+[Categories](https://ehloguild.github.io/bounce/docs/reference/categories/) |
 [Go API](https://pkg.go.dev/github.com/ehloguild/bounce)
 
 ```

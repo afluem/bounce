@@ -23,8 +23,14 @@ just           # list recipes
 just check     # gofmt, go vet, staticcheck, race tests, govulncheck
 just check-ci  # check plus go mod tidy and a fuzz pass (what CI runs)
 just fuzz      # fuzz the reply parser (default 60s)
-just golden    # regenerate registry.go from the IANA XML
+just golden    # regenerate registry.go and the categories reference page
+just docs      # serve the documentation site at http://localhost:1313/bounce/
 ```
+
+The documentation site lives in `docs/` (Hugo and the Hextra theme). Pages
+are Markdown under `docs/content/`; merging to `main` publishes them to
+GitHub Pages. `docs/content/docs/reference/categories.md` is generated from
+`rules.go` and `docs_test.go`; tests fail when it drifts.
 
 Coding agents should read [AGENTS.md](../AGENTS.md).
 

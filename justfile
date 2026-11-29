@@ -2,6 +2,7 @@ set shell := ["bash", "-euo", "pipefail", "-c"]
 
 staticcheck := "honnef.co/go/tools/cmd/staticcheck@v0.8.2"
 govulncheck := "golang.org/x/vuln/cmd/govulncheck@v1.10.0"
+hugo := "github.com/gohugoio/hugo@v0.170.1"
 
 [private]
 default:
@@ -51,9 +52,17 @@ fuzz-all time="30s":
     just fuzz FuzzParseStatus {{time}}
     just fuzz FuzzParseDSN {{time}}
 
-[doc("Regenerate registry.go from the IANA XML in testdata after an intended change")]
+[doc("Regenerate registry.go from the IANA XML and the categories reference page after an intended change")]
 golden:
-    go test . -run TestRegistryMatchesIANA -args -update
+    go test . -run 'TestRegistryMatchesIANA|TestGeneratedCategoryDocs' -args -update
+
+[doc("Serve the documentation site at http://localhost:1313/bounce/")]
+docs:
+    cd docs && go run {{hugo}} server
+
+[doc("Build the documentation site into docs/public")]
+docs-build:
+    cd docs && go run {{hugo}} --gc --minify
 
 [doc("Benchmarks")]
 bench:

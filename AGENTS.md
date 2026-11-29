@@ -11,6 +11,10 @@ Instructions for coding agents working on this repository.
 - `just golden`: regenerate `registry.go` from
   `testdata/iana/smtp-enhanced-status-codes.xml` after replacing the XML
   with a newer IANA revision.
+- `just golden`: also regenerates
+  `docs/content/docs/reference/categories.md` from the rule tables in
+  `rules.go` and the category texts in `docs_test.go`.
+- `just docs`: serve the documentation site; `just docs-build` builds it.
 - `just fuzz <target> <time>`, `just bench`.
 
 ## Layout
@@ -27,6 +31,13 @@ Instructions for coding agents working on this repository.
   limits.
 - `testdata/dsn/`: synthetic DSN fixtures, listed in its `README.md`.
 - `registry.go`: generated from the IANA registry XML; never edit by hand.
+- `docs/`: the documentation site (Hugo with the Hextra theme, its own
+  `go.mod`), published to GitHub Pages by `.github/workflows/docs.yml`.
+  Its theme comes from the EHLO Guild design system (`ehloguild/design-system`,
+  `just hugo-kit <this repo>/docs`): `assets/css/custom.css`, the shortcodes
+  in `layouts/_shortcodes/`, `layouts/_partials/custom/head-end.html`,
+  `static/images/logo*.svg` and the favicons. Never edit those by hand;
+  change the design system and run the kit again.
 - `research/`: local research notes, git-ignored.
 
 ## Rules
@@ -46,6 +57,9 @@ Instructions for coding agents working on this repository.
 - `SuppressionConsider` only for permanent, conflict-free addressing codes
   at an unknown or RCPT stage; `TestSuppressionConsiderOnlyWithAddressEvidence`
   enforces it.
+- A new or changed category or rule updates `categoryDocs` in
+  `docs_test.go` and runs `just golden`; `TestGeneratedCategoryDocs` fails
+  otherwise.
 - Every classification change adds a case to `classifyCases` in
   `bounce_test.go`, with its source, or a fixture to `dsnCases` in
   `dsn_test.go`.
