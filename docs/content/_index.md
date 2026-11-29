@@ -8,7 +8,7 @@ description: Parse SMTP replies and delivery status notifications into explainab
 <div>
 <span class="eg-eyebrow">Open source - Go library - Apache-2.0</span>
 <h1 class="eg-display">Return to sender,<br><em>with the reason.</em></h1>
-<p class="eg-lead">bounce turns an SMTP reply or a delivery status notification into evidence: temporary or permanent, the likely cause, what decided it, and what contradicts it. Retry and suppression come back as separate, conservative recommendations.</p>
+<p class="eg-lead">bounce reads an SMTP reply or a delivery status notification and returns what the server said, what the codes most likely mean, and which codes support that reading. Retry and suppression come back as separate recommendations.</p>
 <div class="eg-actions">
 <a class="eg-button eg-button--primary" href="docs/quickstart/">Quickstart</a>
 <a class="eg-button" href="https://github.com/ehloguild/bounce">View on GitHub</a>
@@ -22,9 +22,9 @@ description: Parse SMTP replies and delivery status notifications into explainab
 </section>
 
 <section class="eg-section not-prose">
-<span class="eg-eyebrow">Three answers, kept apart</span>
+<span class="eg-eyebrow">Three 550 replies</span>
 <h2 class="eg-title">A permanent failure is not a bad address.</h2>
-<p class="eg-lead">The same first digit, three different decisions. Only one of these replies is evidence against the recipient.</p>
+<p class="eg-lead">All three replies end the delivery attempt. Only the first one says the mailbox does not exist.</p>
 
 {{< receipt title="Classify" target="RCPT TO" >}}
 550 5.1.1 The email account that you tried to reach does not exist.
@@ -46,28 +46,28 @@ description: Parse SMTP replies and delivery status notifications into explainab
 
 {{< hextra/feature-grid >}}
   {{< hextra/feature-card
-    title="Facts, then interpretation"
-    subtitle="The reply code, the enhanced status code, the DSN fields and the stage are kept as sent. The classification and the recommendations sit beside them, never in place of them."
+    title="Codes kept as sent"
+    subtitle="The reply code, the enhanced status code, the DSN fields and the stage you passed stay in the result next to the classification."
   >}}
   {{< hextra/feature-card
-    title="Evidence for every answer"
-    subtitle="Each result lists the evidence that decided it, in order, with a stable rule ID. No confidence scores: an answer either has a basis or is unknown."
+    title="Every answer has a basis"
+    subtitle="Each result lists the codes it read, in order, with the rule that used them. There are no confidence scores."
   >}}
   {{< hextra/feature-card
-    title="Contradictions are kept"
-    subtitle="550 4.2.2, a delayed DSN with a 5.x.x Status, a Status that disagrees with its Diagnostic-Code: each is reported as a conflict instead of being resolved silently."
+    title="Disagreements are reported"
+    subtitle="550 4.2.2, a delayed DSN with a 5.x.x Status, or a Status that contradicts its Diagnostic-Code each produce a named conflict."
   >}}
   {{< hextra/feature-card
-    title="Conservative suppression"
-    subtitle="Suppression is consider only for a permanent, conflict-free code that says the address or domain does not exist. Policy, reputation, size and full mailboxes never qualify."
+    title="Narrow suppression"
+    subtitle="Suppression is consider only for a permanent, conflict-free code saying the mailbox or domain does not exist. Policy blocks, full mailboxes and size limits do not qualify."
   >}}
   {{< hextra/feature-card
-    title="One DSN, many outcomes"
-    subtitle="ParseDSN returns one result per recipient, so failed, delayed and delivered recipients in the same report are each classified on their own."
+    title="One result per recipient"
+    subtitle="A DSN that reports failed, delayed and delivered recipients gives one result for each of them."
   >}}
   {{< hextra/feature-card
-    title="Safe with hostile input"
-    subtitle="Bounded replies, MIME depth, parts, recipients and fields. Reading stops at the delivery-status part. No network, no files, no logs, no dependencies outside the standard library."
+    title="Bounded parsing"
+    subtitle="Replies, MIME depth, parts, recipients and fields have fixed limits. The package opens no connections, reads no files, writes no logs and imports only the standard library."
   >}}
 {{< /hextra/feature-grid >}}
 
@@ -76,9 +76,9 @@ description: Parse SMTP replies and delivery status notifications into explainab
 <div class="hx:w-full">
 
 {{< cards cols="3" >}}
-  {{< card link="docs/quickstart" title="Quickstart" icon="lightning-bolt" subtitle="Classify your first reply in five minutes." >}}
-  {{< card link="docs/concepts/retry-and-suppression" title="Retry and suppression" icon="shield-check" subtitle="Why a permanent failure does not justify suppression." >}}
-  {{< card link="docs/reference/categories" title="Categories reference" icon="book-open" subtitle="Every category, its codes and what to do." >}}
+  {{< card link="docs/quickstart" title="Quickstart" icon="lightning-bolt" subtitle="Classify a reply and a DSN." >}}
+  {{< card link="docs/concepts/retry-and-suppression" title="Retry and suppression" icon="shield-check" subtitle="When a failure is evidence against the address." >}}
+  {{< card link="docs/reference/categories" title="Categories" icon="book-open" subtitle="Each category, its codes and the next step." >}}
 {{< /cards >}}
 
 </div>

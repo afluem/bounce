@@ -66,7 +66,7 @@ menu:
       weight: 3
 
 params:
-  description: Parse SMTP replies and delivery status notifications into explainable delivery results. Temporary or permanent, the likely cause, the evidence, and conservative retry and suppression recommendations. A Go library with no dependencies.
+  description: Parse SMTP replies and delivery status notifications into explainable delivery results - temporary or permanent, the likely cause, the codes behind it, and separate retry and suppression recommendations. A Go library with no dependencies outside the standard library.
   externalLinkDecoration: true
   navbar:
     displayTitle: true

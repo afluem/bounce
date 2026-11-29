@@ -4,8 +4,9 @@ weight: 2
 description: The exported functions, types, errors and limits of package bounce.
 ---
 
-The full documentation with runnable examples is on
-[pkg.go.dev](https://pkg.go.dev/github.com/ehloguild/bounce).
+The package documentation, with runnable examples, is on
+[pkg.go.dev](https://pkg.go.dev/github.com/ehloguild/bounce). This page is
+a summary.
 
 ## Functions
 
@@ -26,23 +27,27 @@ The full documentation with runnable examples is on
 | `ErrMalformedStatus` | `ParseStatus` | not class.subject.detail |
 | `ErrNotDSN` | `ParseDSN` | no delivery-status part, or a report of another type |
 | `ErrMalformedDSN` | `ParseDSN` | MIME structure or fields cannot be parsed |
-| `ErrTooLarge` | `ParseReply`, `ParseDSN` | over a [documented limit](../../concepts/limits/) |
+| `ErrTooLarge` | `ParseReply`, `Classify`, `ParseDSN` | over a [documented limit](../../concepts/limits/) |
 
-Errors are wrapped with the line or part that failed; test them with
-`errors.Is`. An error from the `io.Reader` passed to `ParseDSN` is returned
-unchanged.
+Each error names the line or part that failed; compare with `errors.Is`.
+An error from the `io.Reader` passed to `ParseDSN` is returned as is.
 
 ## Types
 
 - `Result`: `Facts`, `Failure`, `Category`, `Basis []Evidence`,
   `Conflicts []Conflict`, `Retry`, `Suppression`. `String()` gives a
   one-line summary.
-- `Reply`: `Code`, `Status`, `Lines`.
+- `Facts`: `Reply`, `Stage`, and for a DSN recipient `Action`, `Status`
+  and `Recipient`.
+- `Evidence`: `Source`, `Value`, `Rule`. `Conflict`: `Kind`, `Detail`.
+- `Reply`: `Code`, `Status`, `Lines`; `Text()` joins the lines and
+  `String()` gives the single-line form.
 - `Status`: `Class()`, `Subject()`, `Detail()`, `Registered()`, `Title()`;
   text-marshals as `5.1.1`. `RegistryUpdated` names the IANA registry
   revision.
 - `DSN`, `Recipient`, `Address`, `MTA`, `Diagnostic`, `Field`, `Action`.
 - `Stage`, `Failure`, `Category`, `Retry`, `Suppression`, `Source`,
-  `ConflictKind`: typed strings whose values are their JSON and `%v` form.
+  `ConflictKind`: string types. The value of each constant is also its
+  JSON and `%v` form.
 
 The API may change before v1.0.

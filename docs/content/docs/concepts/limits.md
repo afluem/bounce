@@ -1,53 +1,54 @@
 ---
 title: Limits and untrusted input
 weight: 3
-description: What bounce bounds, what it retains in results, and what remains the caller's responsibility.
+description: What bounce bounds, what a result contains, and what stays your responsibility.
 ---
 
-Every reply and DSN is untrusted input. Input over a limit returns an error
-wrapping `ErrTooLarge` and no partial result.
+SMTP replies and DSNs come from systems you do not control, and bounce
+parses them as untrusted input. Input over a limit returns an error that
+wraps `ErrTooLarge`, with no partial result.
 
 | Constant | Value | Applies to |
 |---|---|---|
 | `MaxReplyBytes` | 64 KiB | one SMTP reply |
-| `MaxReplyLines` | 128 | lines of one SMTP reply |
-| `MaxDSNBytes` | 4 MiB | bytes read from the DSN reader, up to the end of the delivery-status part |
+| `MaxReplyLines` | 128 | lines in one SMTP reply |
+| `MaxDSNBytes` | 4 MiB | bytes read from the DSN, up to the end of the delivery-status part |
 | `MaxMIMEDepth` | 8 | multipart nesting |
 | `MaxMIMEParts` | 64 | parts examined in one multipart entity |
 | `MaxRecipients` | 1000 | recipient groups in one DSN |
 | `MaxFieldBytes` | 64 KiB | one unfolded DSN field |
-| `MaxFields` | 10000 | fields in one delivery-status part, across all groups |
+| `MaxFields` | 10000 | fields in one delivery-status part |
 
-`ParseDSN` stops reading once it has the delivery-status part. The
-original message that a DSN usually carries after it is read no further
-than the read-ahead of the internal buffers (a few KiB) and is never
-buffered. `message/rfc822` parts are never entered.
+RFC 5321 section 4.5.3.1.5 limits a reply line to 512 octets. Real servers
+exceed it, so bounce accepts longer lines within `MaxReplyBytes`.
 
-## Rejected input
+`ParseDSN` stops reading after the delivery-status part. The original
+message that usually follows is read only as far as the internal buffers
+read ahead (a few KiB), and `message/rfc822` parts are never entered.
 
-- Control characters other than horizontal tab, in a reply or a
+## Input that is rejected
+
+- Control characters other than horizontal tab, in a reply or in a
   delivery-status part.
-- Reply lines whose codes differ, or whose continuation markers are
-  inconsistent (RFC 5321 section 4.2).
-- Delivery-status lines that are neither a field nor a continuation.
+- Reply lines with different reply codes, or with continuation markers out
+  of place (RFC 5321 section 4.2).
+- Delivery-status lines that are neither a field nor a folded
+  continuation.
 - A recipient group that repeats Final-Recipient, Action or Status with a
   different value.
 
-## What results contain
+## What a result contains
 
-Results keep what the server sent: addresses, host names, IP addresses and
-URLs from the diagnostic text. Error messages name the line or part, never
-its content.
+The server's text as sent: addresses, host names, IP addresses and URLs.
+Error messages name the line or the part that failed and leave out its
+content. A `Stage` value outside the defined constants is recorded in
+`Basis` with the rule `unrecognized` and does not allow `consider`.
 
-A `Stage` value that is not one of the constants is recorded in `Basis`
-with the rule `unrecognized` and never allows `consider`.
+## What stays with you
 
-## The caller's responsibility
-
-- Escaping text before writing it to logs or terminals.
-- Retention and access control for stored results, which contain
-  addresses.
+- Escaping server text before it reaches logs or terminals.
+- Retention of and access to stored results, which contain addresses.
 - Retry scheduling and suppression policy.
 
-The package makes no network calls, reads no files, does not log and does
-not read the clock to decide anything.
+The package opens no network connections, reads no files, writes no logs
+and does not use the clock to decide anything.

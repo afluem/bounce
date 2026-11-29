@@ -2,12 +2,12 @@
 
 ## Reporting a vulnerability
 
-Report vulnerabilities privately through GitHub: open the repository's
-**Security** tab and choose **Report a vulnerability**. Do not open a public
-issue.
+Please report vulnerabilities privately through GitHub: open the
+repository's **Security** tab and choose **Report a vulnerability**. A
+private report lets a fix ship before the details are public.
 
-Include the module version, the input that triggers the problem, and its
-effect.
+Include the module version, the input that triggers the problem, and what
+it causes.
 
 This is a volunteer project with no guaranteed response time. Reports are
 handled as soon as a maintainer can, and fixes are released before details
@@ -19,7 +19,7 @@ Only the latest release receives fixes.
 
 ## Scope
 
-bounce treats every reply and DSN it parses as untrusted. In scope:
+bounce parses every reply and DSN as untrusted input. In scope:
 
 - a panic, or memory or CPU use beyond the documented limits
   (`MaxReplyBytes`, `MaxReplyLines`, `MaxDSNBytes`, `MaxMIMEDepth`,
@@ -28,9 +28,9 @@ bounce treats every reply and DSN it parses as untrusted. In scope:
 - reading past the delivery-status part of a DSN beyond the read-ahead of
   the internal buffers, or buffering the original message it carries;
 - a network call, file access or log write made by the package;
-- a result of `SuppressionConsider` outside the documented conditions;
+- a `SuppressionConsider` result outside the documented conditions;
 - an error message that includes content from the input.
 
-Out of scope, as documented responsibilities of the caller: escaping
-server text before writing it to logs or terminals, and the retention of
-results that contain addresses.
+Escaping server text before it reaches logs or terminals, and retaining
+results that contain addresses, are the responsibility of the application
+that uses bounce.

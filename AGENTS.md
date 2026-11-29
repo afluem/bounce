@@ -9,9 +9,8 @@ Instructions for coding agents working on this repository.
 - `just check-ci`: what CI runs (adds `go mod tidy -diff` and a 10s fuzz
   pass per target).
 - `just golden`: regenerate `registry.go` from
-  `testdata/iana/smtp-enhanced-status-codes.xml` after replacing the XML
-  with a newer IANA revision.
-- `just golden`: also regenerates
+  `testdata/iana/smtp-enhanced-status-codes.xml` (after replacing the XML
+  with a newer IANA revision) and
   `docs/content/docs/reference/categories.md` from the rule tables in
   `rules.go` and the category texts in `docs_test.go`.
 - `just docs`: serve the documentation site; `just docs-build` builds it.
@@ -33,11 +32,11 @@ Instructions for coding agents working on this repository.
 - `registry.go`: generated from the IANA registry XML; never edit by hand.
 - `docs/`: the documentation site (Hugo with the Hextra theme, its own
   `go.mod`), published to GitHub Pages by `.github/workflows/docs.yml`.
-  Its theme comes from the EHLO Guild design system (`ehloguild/design-system`,
-  `just hugo-kit <this repo>/docs`): `assets/css/custom.css`, the shortcodes
-  in `layouts/_shortcodes/`, `layouts/_partials/custom/head-end.html`,
+  Its theme comes from the EHLO Guild design system kit, shared with the
+  other EHLO Guild sites: `assets/css/custom.css`, the shortcodes in
+  `layouts/_shortcodes/`, `layouts/_partials/custom/head-end.html`,
   `static/images/logo*.svg` and the favicons. Never edit those by hand;
-  change the design system and run the kit again.
+  they are regenerated from the design system.
 - `research/`: local research notes, git-ignored.
 
 ## Rules
@@ -50,13 +49,14 @@ Instructions for coding agents working on this repository.
 - The package makes no network calls, reads no files outside tests, reads
   no clock for decisions and never panics on input.
 - Rules live in ordered slices; no map iteration decides a result.
-- Classification uses codes, the stage and the DSN Action and Status only. A diagnostic-text or
-  provider-specific rule needs an official source, a positive and a
-  negative fixture, and may never change `Failure` or produce
-  `SuppressionConsider`.
+- Classification uses codes, the stage and the DSN Action and Status
+  only. A diagnostic-text or provider-specific rule needs an official
+  source, a positive and a negative fixture, and may never change
+  `Failure` or produce `SuppressionConsider`.
 - `SuppressionConsider` only for permanent, conflict-free addressing codes
-  at an unknown or RCPT stage; `TestSuppressionConsiderOnlyWithAddressEvidence`
-  enforces it.
+  at an unknown or RCPT stage or in a DSN recipient with Action failed;
+  `TestSuppressionConsiderOnlyWithAddressEvidence` and
+  `TestDSNSuppressionConsiderOnlyWithAddressEvidence` enforce it.
 - A new or changed category or rule updates `categoryDocs` in
   `docs_test.go` and runs `just golden`; `TestGeneratedCategoryDocs` fails
   otherwise.

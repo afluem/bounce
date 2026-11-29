@@ -15,31 +15,63 @@ var categoryDocs = []struct {
 	meaning  string
 	next     string
 }{
-	{CategoryRecipientUnknown, "The receiving system says the mailbox does not exist, its address syntax is invalid, or it moved without a forwarding address.", "With `domain_unknown`, one of the two categories that can produce `consider`. Check the address for typos before suppressing; a temporary 4.1.x reply means the lookup failed, not that the mailbox is gone."},
-	{CategoryDomainUnknown, "The destination domain does not exist or does not accept mail (null MX, RFC 7505, or reply code 556).", "X.1.10 and 556 are declarations by the domain and can produce `consider`. X.1.2 can be a DNS failure reported as permanent, so it stays `unknown`."},
-	{CategoryMailboxDisabled, "The mailbox exists but does not accept messages.", "Not evidence for suppression: Gmail documents 5.2.1 both for inactive accounts and for per-recipient rate limits. Track repeated occurrences over time instead."},
-	{CategoryMailboxFull, "The mailbox is over quota. RFC 3463 calls this a persistent transient condition, even when sent with a 5xx reply.", "Retry later or drop this message; never suppress for a full mailbox alone. Microsoft documents 5.2.2 for a sender over its submission quota, which is also not about the recipient."},
-	{CategoryMessageTooLarge, "The message exceeds a size limit of the mailbox, the system or the requested priority.", "Send a smaller message. The recipient is not the problem."},
-	{CategoryRouting, "The receiving side could not route the message: directory or lookup failure, unable to route, routing loop, or a mailing-list expansion problem.", "Check DNS and the recipient domain's MX. Suppression stays `unknown`."},
-	{CategoryExpired, "The reporting MTA gave up because the message was queued too long (X.4.7).", "The cause is in the earlier delivery attempts; look at the remote MTA's last reply if the DSN has one."},
-	{CategoryServer, "A system-level condition on the receiving side: mail system full or not accepting mail, misconfiguration, no answer, or a bad connection.", "Usually retryable. X.4.1 and X.4.2 keep suppression `unknown` because Microsoft documents 5.4.1 for a nonexistent recipient."},
-	{CategoryProtocol, "The receiving server rejected a command or its arguments: invalid command, syntax error, wrong protocol version.", "A bug or configuration problem in the sending software, not in the recipient."},
-	{CategoryContent, "The message content or media was rejected or could not be converted, including UTF-8 addresses or headers that the path does not support.", "Change the message. The recipient is not the problem."},
-	{CategoryPolicy, "Delivery was refused by policy: not authorized, list expansion prohibited, priority too low, or a changed mailbox or domain owner. Spam and reputation blocks usually arrive as 5.7.1.", "Do not suppress. Find out which policy: the diagnostic text, the receiving provider's documentation and your sending IP's blocklist status say more than the code."},
-	{CategorySenderAuthentication, "The sender failed authentication: SMTP AUTH credentials, SPF, DKIM, DMARC, ARC, reverse DNS, or a sender domain with null MX.", "Fix the sending domain or the submission credentials. The recipient is not the problem."},
-	{CategorySenderAddress, "The sender's address or its domain was rejected (X.1.7, X.1.8).", "Fix the MAIL FROM address or its DNS."},
-	{CategoryTransportSecurity, "A transport security requirement was not met: encryption needed, REQUIRETLS, or a cryptographic failure.", "Check the TLS configuration of the sending side and what the receiving side requires."},
-	{CategoryRateLimited, "The receiving side is limiting the sender: congestion, too many recipients in one transaction, or a mail flood.", "Slow down and retry later. Rate limits apply to the sender, never to the recipient."},
-	{CategoryUnknown, "The evidence does not support a specific cause: no enhanced code, an undefined one (X.0.0, X.5.0, X.Y.0 where the subject alone is not actionable), or a code that is not in the IANA registry.", "Treat it as unclassified, not as an error. The reply code still decides temporary or permanent."},
+	{CategoryRecipientUnknown,
+		"The receiving server says the mailbox does not exist (X.1.1), the address syntax is invalid (X.1.3), or the mailbox moved and left no forwarding address (X.1.6).",
+		"Check the address for typos before suppressing it. Together with `domain_unknown`, this is the only category that can produce `consider`. A 4.1.1 reply means the receiving side could not complete its lookup; it says nothing final about the mailbox, and its suppression stays `unknown`."},
+	{CategoryDomainUnknown,
+		"The destination domain does not exist (X.1.2), or it publishes a null MX and accepts no mail (X.1.10, reply code 556, RFC 7505).",
+		"A null MX is a statement by the domain owner, so X.1.10 and 556 can produce `consider`. X.1.2 can come from a DNS lookup that failed and was reported as permanent, so its suppression stays `unknown`."},
+	{CategoryMailboxDisabled,
+		"The mailbox exists but is not accepting mail (X.2.1).",
+		"Gmail returns 550 5.2.1 for inactive accounts and also for a per-recipient rate limit, so the code alone does not support suppression. Repeated failures over time are better evidence."},
+	{CategoryMailboxFull,
+		"The mailbox is over quota (X.2.2). RFC 3463 treats this as a persistent transient condition, even when it arrives with a 5xx reply code.",
+		"Retry later or let this message fail. Microsoft also uses 5.2.2 for a sender over its submission quota, which is a problem on the sending side."},
+	{CategoryMessageTooLarge,
+		"The message exceeds a size limit: per mailbox (X.2.3), per system (X.3.4), or for the requested priority (X.7.16).",
+		"Compare the message size with the SIZE value the server announced in its EHLO response (RFC 1870), and send a smaller message."},
+	{CategoryRouting,
+		"The receiving side could not route the message: a directory lookup failed (X.4.3), no route was found (X.4.4), a routing loop was detected (X.4.6), a mailing list could not be expanded (X.2.4), or the routing problem was not specified (X.4.0).",
+		"Check the recipient domain's MX records and, for a loop, the relay configuration on both sides. Suppression stays `unknown`."},
+	{CategoryExpired,
+		"The reporting MTA gave up because the message stayed in its queue past the configured lifetime (X.4.7), such as Postfix `maximal_queue_lifetime`.",
+		"The cause is in the earlier attempts. When the DSN has a Diagnostic-Code, it carries the last reply the MTA received."},
+	{CategoryServer,
+		"A condition on the receiving system: unspecified (X.3.0), storage full (X.3.1), not accepting network messages (X.3.2, reply code 521), misconfigured (X.3.5), no answer (X.4.1), or a broken connection (X.4.2).",
+		"Usually transient. X.4.1 and X.4.2 keep suppression `unknown` because Microsoft also returns 5.4.1 for a recipient that does not exist."},
+	{CategoryProtocol,
+		"The server rejected a command or its arguments (X.5.1, X.5.2, X.5.4), the protocol version (X.5.5), or an AUTH line that was too long (X.5.6).",
+		"Look at the sending software and its configuration; the recipient is not involved."},
+	{CategoryContent,
+		"The content or media type was rejected or could not be converted (X.6.x, X.3.3), including non-ASCII addresses or headers on a path without SMTPUTF8.",
+		"Change the message or the route; the recipient address is not involved."},
+	{CategoryPolicy,
+		"The receiving side refused delivery by policy (X.7.0, X.7.1, X.7.2, X.7.15, X.7.17-19). Spam and reputation blocks usually arrive as 5.7.1, with the reason only in the text.",
+		"Read the diagnostic text and the receiving provider's documentation, and check whether the sending IP or domain is listed. The code alone does not say which policy applied."},
+	{CategorySenderAuthentication,
+		"Authentication of the sender failed: SMTP AUTH credentials or mechanism (X.7.8, X.7.9, X.7.12-14), or SPF, DKIM, DMARC, ARC, reverse DNS, or a sender domain with a null MX (X.7.20-27, X.7.29).",
+		"Fix the sending domain's DNS records or the submission credentials."},
+	{CategorySenderAddress,
+		"The server rejected the reverse-path given in MAIL FROM: its syntax (X.1.7) or its domain (X.1.8).",
+		"Check the envelope sender address and that its domain resolves."},
+	{CategoryTransportSecurity,
+		"A transport security requirement was not met: encryption needed (X.7.10, X.7.11), REQUIRETLS (X.7.30), or a security conversion or cryptographic failure (X.7.3-7).",
+		"Compare the TLS configuration of the sending side with what the receiving side requires."},
+	{CategoryRateLimited,
+		"The receiving side is limiting the sender: congestion (X.4.5), too many recipients in one transaction (X.5.3), or a mail flood (X.7.28).",
+		"Slow down, split large recipient lists across transactions, and retry later. The limit applies to the sender."},
+	{CategoryUnknown,
+		"The codes do not support a specific cause: there is no enhanced code, it is undefined (X.0.0, X.5.0, or X.Y.0 where the subject alone says too little), or it is not in the IANA registry.",
+		"The reply code still decides whether the failure is temporary or permanent. Keep the diagnostic text for review."},
 }
 
 func renderCategories(t *testing.T) []byte {
 	t.Helper()
 	var b bytes.Buffer
-	b.WriteString("---\ntitle: Categories\nweight: 1\ndescription: Every Category, the codes that produce it, its suppression contribution, and what to do.\n---\n\n")
+	b.WriteString("---\ntitle: Categories\nweight: 1\ndescription: Each category, the codes that produce it, what it contributes to suppression, and the next step.\n---\n\n")
 	b.WriteString("<!-- Generated by \"just golden\" from rules.go and docs_test.go; edit those, not this page. -->\n\n")
-	b.WriteString("A Category is the likely cause of a failure. It comes from the enhanced status code (RFC 3463) through the table below, matched on subject and detail, or, without a usable enhanced code, from the reply codes listed under it. The class of the code never changes the Category; it decides `Failure`.\n\n")
-	fmt.Fprintf(&b, "Codes are matched only when they are in the IANA registry revision of %s. The suppression column is the contribution of the rule: `consider` still needs a permanent failure without conflicts at RCPT, at an unknown stage or in a DSN recipient with `Action: failed`.\n\n", RegistryUpdated)
+	b.WriteString("A category is the likely cause of a failure. bounce derives it from the subject and detail of the enhanced status code (RFC 3463) with the tables below or, when no usable enhanced code is present, from the reply codes listed for a category. The class digit does not affect the category; it decides `Failure`.\n\n")
+	fmt.Fprintf(&b, "A code is matched only when it appears in the IANA registry revision of %s. The suppression column shows what a rule contributes; `consider` also needs a permanent failure with no conflict, at RCPT TO, at an unknown stage, or in a DSN recipient with Action failed.\n\n", RegistryUpdated)
 	seen := map[Category]bool{}
 	for _, d := range categoryDocs {
 		seen[d.category] = true
@@ -67,7 +99,7 @@ func renderCategories(t *testing.T) []byte {
 			b.WriteString("| Rule | Codes | Suppression |\n|---|---|---|\n")
 			b.WriteString(strings.Join(rows, "\n") + "\n\n")
 		}
-		fmt.Fprintf(&b, "What to do: %s\n\n", d.next)
+		fmt.Fprintf(&b, "Next step: %s\n\n", d.next)
 	}
 	for _, r := range statusRules {
 		if !seen[r.category] {

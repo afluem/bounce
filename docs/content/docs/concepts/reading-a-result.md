@@ -1,10 +1,10 @@
 ---
 title: Reading a result
 weight: 1
-description: Facts, Failure, Category, Basis and Conflicts, and the order in which evidence is read.
+description: Facts, Failure, Category, Basis and Conflicts, and the order in which bounce reads the codes.
 ---
 
-A `Result` for `550 4.2.2 Mailbox full` at RCPT, as JSON:
+The result for `550 4.2.2 Mailbox full` in reply to RCPT TO, as JSON:
 
 ```json
 {
@@ -27,53 +27,54 @@ A `Result` for `550 4.2.2 Mailbox full` at RCPT, as JSON:
 }
 ```
 
-The JSON field names follow the Go types and are not yet a versioned
-contract.
+The JSON field names follow the Go types. They are not a versioned
+contract yet.
 
 ## Facts
 
-What was observed, as sent: the reply code, the enhanced status code of the
-first line, the text of each line, and the stage you supplied. For a DSN
-recipient: the Action and Status fields, the Final-Recipient address, and
-the reply parsed from an `smtp` Diagnostic-Code. bounce never infers a
-stage.
+What the server sent and what you supplied: the reply code, the enhanced
+status code of the first line, the text of each line, and the stage. For a
+DSN recipient, also the Action and Status fields, the Final-Recipient
+address, and the reply parsed from an `smtp` Diagnostic-Code. bounce does
+not guess the stage.
 
 ## Failure
 
 | Value | SMTP reply | DSN recipient |
 |---|---|---|
-| `none` | 2xx, 3xx | Action delivered, relayed, expanded |
+| `none` | 2xx, 3xx | Action delivered, relayed or expanded |
 | `temporary` | 4xx | Action delayed, or failed with a 4.x.x Status |
 | `permanent` | 5xx | Action failed with a 5.x.x Status |
-| `unknown` | never for a parsed reply | Action not recognized, or no usable Status or Diagnostic-Code |
+| `unknown` | does not occur for a parsed reply | unrecognized Action, or no usable Status or Diagnostic-Code |
 
-The reply code's first digit decides, as RFC 5321 section 4.2.1 and the
-Postfix, Exim and Haraka delivery code do. An enhanced code never overrides
-it.
+The first digit of the reply code decides, as RFC 5321 section 4.2.1
+specifies and as Postfix, Exim and Haraka do when they choose between
+deferring and bouncing. An enhanced code does not override it.
 
 ## Category
 
-The likely cause, from the enhanced status code's subject and detail
+The likely cause, from the subject and detail of the enhanced status code,
 through the [categories table](../../reference/categories/). In a DSN, a
-Status that is less specific in the same class (`5.0.0`) gives way to the
-enhanced code in Diagnostic-Code. `unknown` means the evidence does not
-support a specific cause; it is a result, not an error.
+Status that is less specific in the same class (`5.0.0`) yields to the
+enhanced code in the Diagnostic-Code. When the codes do not support a
+specific cause, the category is `unknown`.
 
 ## Basis
 
-The evidence that decided `Failure` and `Category`, in the order it was
-read, each with a source (`reply_code`, `enhanced_code`, `stage`,
-`dsn_action`, `dsn_status`, `dsn_diagnostic`) and a stable rule ID.
+The codes that decided `Failure` and `Category`, in the order bounce read
+them. Each entry names its source (`reply_code`, `enhanced_code`, `stage`,
+`dsn_action`, `dsn_status`, `dsn_diagnostic`) and a stable rule ID, so a
+stored result can be traced back to the rule that produced it.
 
 ## Conflicts
 
-Contradictions that were kept instead of resolved. Any conflict makes
-`Retry` `unknown` and prevents `Suppression` `consider`.
+Disagreements between codes, recorded as found. A conflict sets `Retry` to
+`unknown` and rules out `consider`.
 
 | Kind | Example |
 |---|---|
-| `class_mismatch` | `550 4.2.2`: RFC 2034 requires the classes to agree |
+| `class_mismatch` | `550 4.2.2`; RFC 2034 section 4 requires the classes to agree |
 | `line_status_mismatch` | a multiline reply with 5.1.1 on one line and 5.7.1 on another |
-| `stage_category_mismatch` | 5.1.1 at MAIL FROM, before any recipient was given |
+| `stage_category_mismatch` | 5.1.1 in reply to MAIL FROM, before any recipient was named |
 | `action_status_mismatch` | Action delayed with Status 5.1.1 |
-| `status_diagnostic_mismatch` | Status 5.1.1 with a `452 4.2.2` or a `550 5.7.1` Diagnostic-Code |
+| `status_diagnostic_mismatch` | Status 5.1.1 with a Diagnostic-Code of `452 4.2.2` or `550 5.7.1` |

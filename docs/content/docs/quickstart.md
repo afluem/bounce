@@ -1,7 +1,7 @@
 ---
 title: Quickstart
 weight: 2
-description: Install bounce and classify an SMTP reply and a DSN.
+description: Install bounce, classify an SMTP reply, and parse a DSN.
 ---
 
 {{% steps %}}
@@ -12,26 +12,27 @@ description: Install bounce and classify an SMTP reply and a DSN.
 go get github.com/ehloguild/bounce
 ```
 
-Go 1.26 or later. bounce has no dependencies outside the standard library.
+Go 1.26 or later. There are no dependencies outside the standard library.
 
 ### Classify a reply
 
 ```go
 res, err := bounce.Classify("550 5.1.1 The email account that you tried to reach does not exist.")
 if err != nil {
-	return err // not a syntactically valid SMTP reply
+	return err // the input is not an SMTP reply
 }
 fmt.Println(res)
 // permanent recipient_unknown from enhanced code 5.1.1; retry no; suppression consider
 ```
 
-`err` is set only when the input is not an SMTP reply. An unfamiliar code is
-a valid reply with `Category` `unknown`, not an error.
+`err` is set only when the input does not follow the reply syntax of RFC
+5321 section 4.2. A valid reply with a code bounce has no rule for comes
+back with `Category` `unknown` and no error.
 
-### Say which command it answered
+### Pass the stage
 
-The same reply means different things at different stages. When you know
-it, pass it:
+The same code means different things depending on the command it answered.
+When you know the command, pass it:
 
 ```go
 reply, err := bounce.ParseReply(text)
@@ -41,8 +42,8 @@ if err != nil {
 res := bounce.ClassifyReply(reply, bounce.StageRCPT)
 ```
 
-`550 5.1.1` at MAIL FROM cannot be about the recipient, so it gives
-`suppression no` and a `stage_category_mismatch` conflict.
+A `550 5.1.1` in reply to MAIL FROM arrives before any recipient was named,
+so it gives `suppression no` and a `stage_category_mismatch` conflict.
 
 ### Parse a DSN
 
@@ -56,7 +57,7 @@ for _, rcpt := range dsn.Recipients {
 }
 ```
 
-For a DSN with three recipients:
+For a DSN that reports three recipients:
 
 ```
 bob@example.net failed permanent recipient_unknown from DSN status 5.1.1; retry no; suppression consider
@@ -64,9 +65,9 @@ carol@example.org delayed temporary server from DSN status 4.4.1; retry yes; sup
 dave@example.org delivered none (action delivered)
 ```
 
-### Act on it
+### Decide what to do
 
-`Retry` and `Suppression` are recommendations. Your policy decides; see
+`Retry` and `Suppression` are recommendations for your own policy. See
 [Retry and suppression](../concepts/retry-and-suppression/).
 
 {{% /steps %}}
