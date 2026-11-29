@@ -1,0 +1,19 @@
+From: peggy@example.net
+To: sender@example.com
+Subject: Read: hello
+MIME-Version: 1.0
+Content-Type: multipart/report; report-type=disposition-notification; boundary=m
+
+--m
+Content-Type: text/plain
+
+Your message was displayed.
+
+--m
+Content-Type: message/disposition-notification
+
+Reporting-UA: example.net; Example Mail
+Final-Recipient: rfc822; peggy@example.net
+Disposition: manual-action/MDN-sent-manually; displayed
+
+--m--

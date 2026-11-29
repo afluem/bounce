@@ -1,7 +1,9 @@
-// Package bounce parses SMTP replies into facts and classifies delivery
-// failures deterministically, keeping three layers apart:
+// Package bounce parses SMTP replies and delivery status notifications
+// (DSNs, RFC 3464) into facts and classifies delivery failures
+// deterministically, keeping three layers apart:
 //
-//   - Facts: what the server sent (Reply) and the context the caller
+//   - Facts: what the server sent (Reply), the fields of a DSN recipient
+//     (Action, Status, Diagnostic-Code), and the context the caller
 //     supplied (Stage).
 //   - Classification: whether the attempt failed temporarily or
 //     permanently (Failure), the likely cause (Category), the evidence that
@@ -16,9 +18,14 @@
 // too large are permanent or temporary failures that say nothing against
 // the recipient, and Suppression is never SuppressionConsider for them.
 //
-// Classification uses only the reply code, the enhanced status code and
-// the stage. It does not match diagnostic text and has no provider-specific
-// rules. CategoryUnknown is a legitimate result, not an error.
+// Classification uses only the reply code, the enhanced status code, the
+// DSN Action and Status fields and the stage. It does not match diagnostic
+// text and has no provider-specific rules. CategoryUnknown is a legitimate
+// result, not an error.
+//
+// ParseDSN returns one Recipient per recipient group; each is classified
+// on its own with Recipient.Classify, because one DSN can report failed,
+// delayed and delivered recipients together.
 //
 // The package makes no network calls, reads no files and does not log.
 // Results contain the server's text as sent, which may include addresses,
@@ -117,9 +124,12 @@ type Source string
 
 // Sources of evidence.
 const (
-	SourceReplyCode    Source = "reply_code"
-	SourceEnhancedCode Source = "enhanced_code"
-	SourceStage        Source = "stage"
+	SourceReplyCode     Source = "reply_code"     // the reply code of an SMTP reply
+	SourceEnhancedCode  Source = "enhanced_code"  // the enhanced status code of an SMTP reply
+	SourceStage         Source = "stage"          // the stage supplied by the caller
+	SourceDSNAction     Source = "dsn_action"     // the Action field of a DSN recipient
+	SourceDSNStatus     Source = "dsn_status"     // the Status field of a DSN recipient
+	SourceDSNDiagnostic Source = "dsn_diagnostic" // the SMTP reply in a DSN Diagnostic-Code field
 )
 
 // Evidence is one step of a classification: what was read and which rule
@@ -145,6 +155,12 @@ const (
 	// ConflictStageCategoryMismatch: a recipient-level code was returned at
 	// a stage where no recipient was being evaluated.
 	ConflictStageCategoryMismatch ConflictKind = "stage_category_mismatch"
+	// ConflictActionStatusMismatch: a DSN Action and Status disagree, such
+	// as Action delayed with a 5.x.x Status.
+	ConflictActionStatusMismatch ConflictKind = "action_status_mismatch"
+	// ConflictStatusDiagnosticMismatch: the class of a DSN Status differs
+	// from the reply code in its Diagnostic-Code.
+	ConflictStatusDiagnosticMismatch ConflictKind = "status_diagnostic_mismatch"
 )
 
 // Conflict is contradictory evidence that the classification kept instead
@@ -156,8 +172,17 @@ type Conflict struct {
 
 // Facts are the observed inputs of a classification.
 type Facts struct {
-	Reply Reply `json:"reply"`
+	// Reply is the SMTP reply, or the reply parsed from a DSN
+	// Diagnostic-Code; nil when there is none.
+	Reply *Reply `json:"reply,omitempty"`
+	// Stage is the stage supplied by the caller; always StageUnknown for a
+	// DSN recipient.
 	Stage Stage `json:"stage,omitempty"`
+	// Action, Status and Recipient come from a DSN recipient: its Action
+	// field, its Status field, and its Final-Recipient address.
+	Action    Action `json:"action,omitempty"`
+	Status    Status `json:"status,omitzero"`
+	Recipient string `json:"recipient,omitempty"`
 }
 
 // Result is a classification with its facts, evidence and recommendations.
@@ -175,13 +200,19 @@ type Result struct {
 // from enhanced code 5.1.1; retry no; suppression consider".
 func (r Result) String() string {
 	if r.Failure == FailureNone {
-		return fmt.Sprintf("none (reply code %d)", r.Facts.Reply.Code)
+		if r.Facts.Action != "" {
+			return fmt.Sprintf("none (action %s)", r.Facts.Action)
+		}
+		if r.Facts.Reply != nil {
+			return fmt.Sprintf("none (reply code %d)", r.Facts.Reply.Code)
+		}
+		return "none"
 	}
 	var b strings.Builder
 	fmt.Fprintf(&b, "%s %s", r.Failure, r.Category)
 	for _, e := range r.Basis {
-		if e.Source == SourceEnhancedCode || (e.Source == SourceReplyCode && e.Rule != "first-digit") {
-			fmt.Fprintf(&b, " from %s %s", strings.ReplaceAll(string(e.Source), "_", " "), e.Value)
+		if isCategoryRule(e.Rule) {
+			fmt.Fprintf(&b, " from %s %s", strings.ReplaceAll(strings.Replace(string(e.Source), "dsn", "DSN", 1), "_", " "), e.Value)
 			break
 		}
 	}
@@ -213,23 +244,122 @@ func Classify(reply string) (Result, error) {
 // Retry is RetryUnknown. Without a usable enhanced code, only 556 and 521
 // give a Category; any other reply code gives CategoryUnknown.
 func ClassifyReply(r Reply, stage Stage) Result {
-	res := Result{Facts: Facts{Reply: r, Stage: stage}}
-	codeValue := strconv.Itoa(r.Code)
-	switch r.Code / 100 {
-	case 2, 3:
-		res.Failure = FailureNone
-	case 4:
-		res.Failure = FailureTemporary
-	case 5:
-		res.Failure = FailurePermanent
-	default:
-		res.Failure = FailureUnknown
-	}
-	res.Basis = append(res.Basis, Evidence{Source: SourceReplyCode, Value: codeValue, Rule: "first-digit"})
+	return classify(input{reply: &r, stage: stage})
+}
 
+type input struct {
+	reply     *Reply
+	stage     Stage
+	dsn       bool
+	action    Action
+	status    Status
+	recipient string
+}
+
+func classify(in input) Result {
+	res := Result{Facts: Facts{Reply: in.reply, Stage: in.stage, Action: in.action, Status: in.status, Recipient: in.recipient}}
+	if in.reply != nil {
+		res.Conflicts = append(res.Conflicts, replyConflicts(*in.reply)...)
+	}
+	if in.dsn {
+		res.Failure = dsnFailure(in, &res)
+	} else {
+		res.Failure = failureFromClass(in.reply.Code / 100)
+		res.Basis = append(res.Basis, Evidence{Source: SourceReplyCode, Value: strconv.Itoa(in.reply.Code), Rule: "first-digit"})
+	}
+	if res.Failure == FailureNone {
+		return res
+	}
+
+	contribution := SuppressionUnknown
+	res.Category = CategoryUnknown
+	st, src := in.reply.statusOrZero(), SourceEnhancedCode
+	if in.dsn {
+		st, src = effectiveDSNStatus(in)
+	}
+	if rl, ok := matchStatus(st); ok {
+		res.Category, contribution = rl.category, rl.suppression
+		res.Basis = append(res.Basis, Evidence{Source: src, Value: st.String(), Rule: rl.id})
+	} else if !st.IsZero() {
+		ruleID := "undefined"
+		if !st.Registered() {
+			ruleID = "unregistered"
+		}
+		res.Basis = append(res.Basis, Evidence{Source: src, Value: st.String(), Rule: ruleID})
+	}
+	if res.Category == CategoryUnknown && in.reply != nil {
+		codeSource := SourceReplyCode
+		if in.dsn {
+			codeSource = SourceDSNDiagnostic
+		}
+		for _, cr := range codeRules {
+			if cr.code == in.reply.Code {
+				res.Category, contribution = cr.category, cr.suppression
+				res.Basis = append(res.Basis, Evidence{Source: codeSource, Value: strconv.Itoa(in.reply.Code), Rule: cr.id})
+				break
+			}
+		}
+	}
+
+	switch in.stage {
+	case StageConnect, StageHELO, StageMAIL, StageDATA, StageMessage:
+		res.Basis = append(res.Basis, Evidence{Source: SourceStage, Value: string(in.stage), Rule: "recipient-not-evaluated"})
+		if contribution == SuppressionConsider {
+			res.Conflicts = append(res.Conflicts, Conflict{
+				Kind:   ConflictStageCategoryMismatch,
+				Detail: fmt.Sprintf("%s is recipient-level but the reply answered %s", res.Category, in.stage),
+			})
+		}
+	case StageRCPT:
+		res.Basis = append(res.Basis, Evidence{Source: SourceStage, Value: string(in.stage), Rule: "recipient-evaluated"})
+	}
+
+	switch {
+	case len(res.Conflicts) > 0 || res.Failure == FailureUnknown:
+		res.Retry = RetryUnknown
+	case in.dsn && in.action == ActionFailed && res.Failure == FailureTemporary:
+		res.Retry = RetryUnknown
+	case res.Failure == FailureTemporary:
+		res.Retry = RetryYes
+	default:
+		res.Retry = RetryNo
+	}
+
+	res.Suppression = contribution
+	switch in.stage {
+	case StageConnect, StageHELO, StageMAIL:
+		res.Suppression = SuppressionNo
+	}
+	if res.Suppression == SuppressionConsider && (res.Failure != FailurePermanent || len(res.Conflicts) > 0) {
+		res.Suppression = SuppressionUnknown
+	}
+	return res
+}
+
+func failureFromClass(class int) Failure {
+	switch class {
+	case 2, 3:
+		return FailureNone
+	case 4:
+		return FailureTemporary
+	case 5:
+		return FailurePermanent
+	}
+	return FailureUnknown
+}
+
+func (r *Reply) statusOrZero() Status {
+	if r == nil {
+		return Status{}
+	}
+	return r.Status
+}
+
+func replyConflicts(r Reply) []Conflict {
+	var out []Conflict
 	st := r.Status
 	if !st.IsZero() && st.Class() != r.Code/100 {
-		res.Conflicts = append(res.Conflicts, Conflict{
+		out = append(out, Conflict{
 			Kind:   ConflictClassMismatch,
 			Detail: fmt.Sprintf("reply code %d has class %d, enhanced code %s has class %d", r.Code, r.Code/100, st, st.Class()),
 		})
@@ -239,70 +369,86 @@ func ClassifyReply(r Reply, stage Stage) Result {
 			continue
 		}
 		if other, _, ok := splitStatus(line); ok && other != st {
-			res.Conflicts = append(res.Conflicts, Conflict{
+			out = append(out, Conflict{
 				Kind:   ConflictLineStatusMismatch,
 				Detail: fmt.Sprintf("line %d has enhanced code %s, line 1 has %s", i+1, other, statusOrNone(st)),
 			})
 			break
 		}
 	}
-	if res.Failure == FailureNone {
-		return res
-	}
+	return out
+}
 
-	contribution := SuppressionUnknown
-	res.Category = CategoryUnknown
-	if rl, ok := matchStatus(st); ok {
-		res.Category, contribution = rl.category, rl.suppression
-		res.Basis = append(res.Basis, Evidence{Source: SourceEnhancedCode, Value: st.String(), Rule: rl.id})
-	} else if !st.IsZero() {
-		ruleID := "undefined"
-		if !st.Registered() {
-			ruleID = "unregistered"
+func dsnFailure(in input, res *Result) Failure {
+	res.Basis = append(res.Basis, Evidence{Source: SourceDSNAction, Value: string(in.action), Rule: "action"})
+	class := in.status.Class()
+	if in.reply != nil && class != 0 && in.reply.Code/100 != class {
+		res.Conflicts = append(res.Conflicts, Conflict{
+			Kind:   ConflictStatusDiagnosticMismatch,
+			Detail: fmt.Sprintf("Status %s has class %d, Diagnostic-Code reply code %d has class %d", in.status, class, in.reply.Code, in.reply.Code/100),
+		})
+	}
+	mismatch := func(want string) {
+		res.Conflicts = append(res.Conflicts, Conflict{
+			Kind:   ConflictActionStatusMismatch,
+			Detail: fmt.Sprintf("Action %s with Status %s; %s", in.action, in.status, want),
+		})
+	}
+	switch in.action {
+	case ActionDelivered, ActionRelayed, ActionExpanded:
+		if class == 4 || class == 5 {
+			mismatch("expected a 2.x.x Status")
 		}
-		res.Basis = append(res.Basis, Evidence{Source: SourceEnhancedCode, Value: st.String(), Rule: ruleID})
+		return FailureNone
+	case ActionDelayed:
+		if class == 5 || class == 2 {
+			mismatch("expected a 4.x.x Status")
+		}
+		return FailureTemporary
+	case ActionFailed:
+		if class == 0 && in.reply != nil {
+			res.Basis = append(res.Basis, Evidence{Source: SourceDSNDiagnostic, Value: strconv.Itoa(in.reply.Code), Rule: "first-digit"})
+			class = in.reply.Code / 100
+		} else if class != 0 {
+			res.Basis = append(res.Basis, Evidence{Source: SourceDSNStatus, Value: in.status.String(), Rule: "class"})
+		}
+		if class == 2 {
+			mismatch("expected a 4.x.x or 5.x.x Status")
+			return FailureUnknown
+		}
+		f := failureFromClass(class)
+		if f == FailureNone {
+			return FailureUnknown
+		}
+		return f
 	}
-	if res.Category == CategoryUnknown {
-		for _, cr := range codeRules {
-			if cr.code == r.Code {
-				res.Category, contribution = cr.category, cr.suppression
-				res.Basis = append(res.Basis, Evidence{Source: SourceReplyCode, Value: codeValue, Rule: cr.id})
-				break
-			}
+	return FailureUnknown
+}
+
+func effectiveDSNStatus(in input) (Status, Source) {
+	st := in.status
+	diag := in.reply.statusOrZero()
+	if diag.IsZero() || (!st.IsZero() && diag.Class() != st.Class()) {
+		return st, SourceDSNStatus
+	}
+	if st.IsZero() || st.Subject() == 0 || (st.Detail() == 0 && diag.Subject() == st.Subject()) {
+		return diag, SourceDSNDiagnostic
+	}
+	return st, SourceDSNStatus
+}
+
+func isCategoryRule(id string) bool {
+	for _, r := range statusRules {
+		if r.id == id {
+			return true
 		}
 	}
-
-	switch stage {
-	case StageConnect, StageHELO, StageMAIL, StageDATA, StageMessage:
-		res.Basis = append(res.Basis, Evidence{Source: SourceStage, Value: string(stage), Rule: "recipient-not-evaluated"})
-		if contribution == SuppressionConsider {
-			res.Conflicts = append(res.Conflicts, Conflict{
-				Kind:   ConflictStageCategoryMismatch,
-				Detail: fmt.Sprintf("%s is recipient-level but the reply answered %s", res.Category, stage),
-			})
+	for _, r := range codeRules {
+		if r.id == id {
+			return true
 		}
-	case StageRCPT:
-		res.Basis = append(res.Basis, Evidence{Source: SourceStage, Value: string(stage), Rule: "recipient-evaluated"})
 	}
-
-	switch {
-	case len(res.Conflicts) > 0 || res.Failure == FailureUnknown:
-		res.Retry = RetryUnknown
-	case res.Failure == FailureTemporary:
-		res.Retry = RetryYes
-	default:
-		res.Retry = RetryNo
-	}
-
-	res.Suppression = contribution
-	switch stage {
-	case StageConnect, StageHELO, StageMAIL:
-		res.Suppression = SuppressionNo
-	}
-	if res.Suppression == SuppressionConsider && (res.Failure != FailurePermanent || len(res.Conflicts) > 0) {
-		res.Suppression = SuppressionUnknown
-	}
-	return res
+	return false
 }
 
 func statusOrNone(s Status) string {

@@ -1,0 +1,21 @@
+From: postmaster@mx.example.com
+To: sender@example.com
+Subject: Undeliverable
+MIME-Version: 1.0
+Content-Type: multipart/report; report-type=delivery-status; boundary=b64
+
+--b64
+Content-Type: text/plain
+
+Too large.
+
+--b64
+Content-Type: message/delivery-status
+Content-Transfer-Encoding: base64
+
+UmVwb3J0aW5nLU1UQTogZG5zOyBteC5leGFtcGxlLmNvbQ0KDQpGaW5hbC1S
+ZWNpcGllbnQ6IHJmYzgyMjsgaXZhbkBleGFtcGxlLm5ldA0KQWN0aW9uOiBm
+YWlsZWQNClN0YXR1czogNS4zLjQNCkRpYWdub3N0aWMtQ29kZTogc210cDsg
+NTUyIDUuMy40IE1lc3NhZ2Ugc2l6ZSBleGNlZWRzIGZpeGVkIGxpbWl0DQo=
+
+--b64--

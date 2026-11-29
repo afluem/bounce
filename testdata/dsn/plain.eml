@@ -1,0 +1,9 @@
+From: MAILER-DAEMON@old.example.com
+To: sender@example.com
+Subject: failure notice
+
+Hi. This is the mail program at old.example.com.
+I'm afraid I wasn't able to deliver your message to the following addresses.
+
+<rupert@example.net>:
+550 5.1.1 User unknown

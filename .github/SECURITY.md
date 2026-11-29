@@ -19,10 +19,13 @@ Only the latest release receives fixes.
 
 ## Scope
 
-bounce treats every reply it parses as untrusted. In scope:
+bounce treats every reply and DSN it parses as untrusted. In scope:
 
 - a panic, or memory or CPU use beyond the documented limits
-  (`MaxReplyBytes`, `MaxReplyLines`), on any input;
+  (`MaxReplyBytes`, `MaxReplyLines`, `MaxDSNBytes`, `MaxMIMEDepth`,
+  `MaxMIMEParts`, `MaxRecipients`, `MaxFieldBytes`), on any input;
+- reading past the delivery-status part of a DSN, or buffering the
+  original message it carries;
 - a network call, file access or log write made by the package;
 - a result of `SuppressionConsider` outside the documented conditions;
 - an error message that includes content from the input.

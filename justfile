@@ -49,6 +49,7 @@ fuzz target="FuzzParseReply" time="60s":
 fuzz-all time="30s":
     just fuzz FuzzParseReply {{time}}
     just fuzz FuzzParseStatus {{time}}
+    just fuzz FuzzParseDSN {{time}}
 
 [doc("Regenerate registry.go from the IANA XML in testdata after an intended change")]
 golden:

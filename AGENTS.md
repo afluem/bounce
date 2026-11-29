@@ -22,6 +22,10 @@ Instructions for coding agents working on this repository.
   reply codes 556 and 521) to category and suppression contribution.
 - `reply.go`: `Reply`, `ParseReply` and its limits.
 - `status.go`: `Status`, `ParseStatus`.
+- `dsn.go`: `ParseDSN`, `DSN`, `Recipient`, `Recipient.Classify`, the
+  bounded MIME walk and the delivery-status field reader, and the DSN
+  limits.
+- `testdata/dsn/`: synthetic DSN fixtures, listed in its `README.md`.
 - `registry.go`: generated from the IANA registry XML; never edit by hand.
 - `research/`: local research notes, git-ignored.
 
@@ -35,7 +39,7 @@ Instructions for coding agents working on this repository.
 - The package makes no network calls, reads no files outside tests, reads
   no clock for decisions and never panics on input.
 - Rules live in ordered slices; no map iteration decides a result.
-- Classification uses codes and stage only. A diagnostic-text or
+- Classification uses codes, the stage and the DSN Action and Status only. A diagnostic-text or
   provider-specific rule needs an official source, a positive and a
   negative fixture, and may never change `Failure` or produce
   `SuppressionConsider`.
@@ -43,7 +47,8 @@ Instructions for coding agents working on this repository.
   at an unknown or RCPT stage; `TestSuppressionConsiderOnlyWithAddressEvidence`
   enforces it.
 - Every classification change adds a case to `classifyCases` in
-  `bounce_test.go`, with its source.
+  `bounce_test.go`, with its source, or a fixture to `dsnCases` in
+  `dsn_test.go`.
 - Test fixtures use reserved names (`example.com`, `203.0.113.0/24`);
   provider error texts may be quoted verbatim with their source URL.
 - Doc comments on exported identifiers; no other code comments.

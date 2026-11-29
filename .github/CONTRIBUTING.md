@@ -1,15 +1,16 @@
 # Contributing
 
-A misclassified reply is the most useful report. Include the reply exactly
-as the server sent it, the SMTP command it answered, what bounce returned
-and what you expected, with addresses and hostnames rewritten to
-`example.com` names.
+A misclassified reply or DSN is the most useful report. Include the reply
+exactly as the server sent it and the SMTP command it answered, or the
+`message/delivery-status` part of the DSN, with what bounce returned and
+what you expected. Rewrite addresses and hostnames to `example.com` names
+and leave out the original message.
 
 ## Scope
 
-bounce parses SMTP replies and classifies delivery failures. It does not
-send mail, retry deliveries, store suppressions or look anything up on the
-network. A new classification rule needs a public source for the reply's
+bounce parses SMTP replies and delivery status notifications and
+classifies delivery failures. It does not send mail, retry deliveries,
+store suppressions or look anything up on the network. A new classification rule needs a public source for the reply's
 meaning; text- and provider-specific rules need a positive and a negative
 test. New public API needs a concrete use case in the pull request.
 

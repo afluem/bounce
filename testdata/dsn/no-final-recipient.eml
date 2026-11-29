@@ -1,0 +1,15 @@
+From: postmaster@mx.example.com
+To: sender@example.com
+Subject: Undeliverable
+MIME-Version: 1.0
+Content-Type: multipart/report; report-type=delivery-status; boundary=f
+
+--f
+Content-Type: message/delivery-status
+
+Reporting-MTA: dns; mx.example.com
+
+Action: failed
+Status: 5.1.1
+
+--f--

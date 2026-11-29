@@ -1,0 +1,24 @@
+From: postmaster@mx.example.com
+To: sender@example.com
+Subject: Undeliverable
+MIME-Version: 1.0
+Content-Type: multipart/report; report-type=global-delivery-status; boundary=g
+
+--g
+Content-Type: text/plain; charset=utf-8
+
+Not delivered.
+
+--g
+Content-Type: message/global-delivery-status
+Content-Transfer-Encoding: 8bit
+
+Reporting-MTA: dns; mx.example.com
+
+Original-Recipient: utf-8; jos\x{E9}@example.net
+Final-Recipient: utf-8; josé@example.net
+Action: failed
+Status: 5.1.1
+Diagnostic-Code: smtp; 550 5.1.1 Mailbox does not exist
+
+--g--

@@ -1,0 +1,23 @@
+From: Mail Delivery System <Mailer-Daemon@mail.example.com>
+To: sender@example.com
+Subject: Mail delivery failed: returning message to sender
+MIME-Version: 1.0
+Content-Type: multipart/report; report-type=delivery-status; boundary=1764324005-eximdsn-1
+
+--1764324005-eximdsn-1
+Content-type: text/plain; charset=us-ascii
+
+This message was created automatically by mail delivery software.
+
+--1764324005-eximdsn-1
+Content-type: message/delivery-status
+
+Reporting-MTA: dns; mail.example.com
+
+Action: failed
+Final-Recipient: rfc822;erin@example.net
+Status: 5.0.0
+Remote-MTA: dns; mx.example.net
+Diagnostic-Code: smtp; 550 5.2.1 The email account that you tried to reach is inactive.
+
+--1764324005-eximdsn-1--

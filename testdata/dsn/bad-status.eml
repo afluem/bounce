@@ -1,0 +1,22 @@
+From: postmaster@mx.example.com
+To: sender@example.com
+Subject: Undeliverable
+MIME-Version: 1.0
+Content-Type: multipart/report; report-type=delivery-status; boundary=s
+
+--s
+Content-Type: text/plain
+
+Report.
+
+--s
+Content-Type: message/delivery-status
+
+Reporting-MTA: dns; mx.example.com
+
+Final-Recipient: rfc822; olivia@example.net
+Action: failed
+Status: 5.1
+Diagnostic-Code: X-Postfix; mail for example.net loops back to myself
+
+--s--
