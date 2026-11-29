@@ -1,4 +1,4 @@
-module github.com/ehloguild/bounce/docs
+module github.com/afluem/bounce/docs
 
 go 1.27.4
 

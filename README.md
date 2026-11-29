@@ -1,4 +1,4 @@
-<img alt="EHLO Guild" src="docs/static/images/logo.svg" width="48" height="48">
+<img alt="Afluem" src="docs/static/images/logo.svg" width="48" height="48">
 
 # bounce
 
@@ -11,10 +11,10 @@ about the cause, and is there enough evidence to stop mailing the
 recipient. Each answer lists the codes it came from. It is a Go library
 with no dependencies outside the standard library.
 
-[Documentation](https://ehloguild.github.io/bounce/) |
-[Quickstart](https://ehloguild.github.io/bounce/docs/quickstart/) |
-[Categories](https://ehloguild.github.io/bounce/docs/reference/categories/) |
-[Go API](https://pkg.go.dev/github.com/ehloguild/bounce)
+[Documentation](https://afluem.github.io/bounce/) |
+[Quickstart](https://afluem.github.io/bounce/docs/quickstart/) |
+[Categories](https://afluem.github.io/bounce/docs/reference/categories/) |
+[Go API](https://pkg.go.dev/github.com/afluem/bounce)
 
 ```
 550 5.1.1 The email account that you tried to reach does not exist.
@@ -30,7 +30,7 @@ with no dependencies outside the standard library.
 ## Install
 
 ```
-go get github.com/ehloguild/bounce
+go get github.com/afluem/bounce
 ```
 
 Go 1.26 or later.

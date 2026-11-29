@@ -9,7 +9,7 @@ description: Install bounce, classify an SMTP reply, and parse a DSN.
 ### Install
 
 ```bash
-go get github.com/ehloguild/bounce
+go get github.com/afluem/bounce
 ```
 
 Go 1.26 or later. There are no dependencies outside the standard library.

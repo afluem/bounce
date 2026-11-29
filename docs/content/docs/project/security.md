@@ -22,4 +22,4 @@ Escaping server text for logs and terminals, and retaining results that
 contain addresses, are the caller's responsibility.
 
 The full policy is in
-[SECURITY.md](https://github.com/ehloguild/bounce/blob/main/.github/SECURITY.md).
+[SECURITY.md](https://github.com/afluem/bounce/blob/main/.github/SECURITY.md).

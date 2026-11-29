@@ -32,8 +32,8 @@ Instructions for coding agents working on this repository.
 - `registry.go`: generated from the IANA registry XML; never edit by hand.
 - `docs/`: the documentation site (Hugo with the Hextra theme, its own
   `go.mod`), published to GitHub Pages by `.github/workflows/docs.yml`.
-  Its theme comes from the EHLO Guild design system kit, shared with the
-  other EHLO Guild sites: `assets/css/custom.css`, the shortcodes in
+  Its theme comes from the Afluem design system kit, shared with the
+  other Afluem sites: `assets/css/custom.css`, the shortcodes in
   `layouts/_shortcodes/`, `layouts/_partials/custom/head-end.html`,
   `static/images/logo*.svg` and the favicons. Never edit those by hand;
   they are regenerated from the design system.

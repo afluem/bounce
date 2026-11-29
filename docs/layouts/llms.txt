@@ -2,7 +2,7 @@
 
 > {{ .Site.Params.description }}
 
-bounce is a Go library (`go get github.com/ehloguild/bounce`) that parses SMTP replies and RFC 3464 delivery status notifications and classifies each outcome. It makes no network calls and has no dependencies outside the standard library.
+bounce is a Go library (`go get github.com/afluem/bounce`) that parses SMTP replies and RFC 3464 delivery status notifications and classifies each outcome. It makes no network calls and has no dependencies outside the standard library.
 
 Instructions for agents:
 
@@ -14,7 +14,7 @@ Instructions for agents:
 {{ range where site.Sections "Params.llms" "ne" false }}
 {{- template "llms-tree" dict "context" . "level" 2 }}
 {{ end }}
-- [Go API on pkg.go.dev](https://pkg.go.dev/github.com/ehloguild/bounce): Classify, ClassifyReply, ParseReply, ParseDSN, Result and runnable examples
+- [Go API on pkg.go.dev](https://pkg.go.dev/github.com/afluem/bounce): Classify, ClassifyReply, ParseReply, ParseDSN, Result and runnable examples
 
 {{- define "llms-tree" -}}
 {{- $context := .context -}}

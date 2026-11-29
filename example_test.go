@@ -4,7 +4,7 @@ import (
 	"fmt"
 	"strings"
 
-	"github.com/ehloguild/bounce"
+	"github.com/afluem/bounce"
 )
 
 func ExampleClassify() {

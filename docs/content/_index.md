@@ -11,13 +11,13 @@ description: Parse SMTP replies and delivery status notifications into explainab
 <p class="eg-lead">bounce reads an SMTP reply or a delivery status notification and returns what the server said, what the codes most likely mean, and which codes support that reading. Retry and suppression come back as separate recommendations.</p>
 <div class="eg-actions">
 <a class="eg-button eg-button--primary" href="docs/quickstart/">Quickstart</a>
-<a class="eg-button" href="https://github.com/ehloguild/bounce">View on GitHub</a>
+<a class="eg-button" href="https://github.com/afluem/bounce">View on GitHub</a>
 </div>
-{{< install command="go get github.com/ehloguild/bounce" >}}
+{{< install command="go get github.com/afluem/bounce" >}}
 </div>
 <div class="eg-hero-object">
 {{< stamp port="5.1.1" caption="Status" name="bounce" size="lg" >}}
-{{< postmark top="EHLO GUILD" bottom="RETURNED" day="550" year="5.1.1" wide="true" >}}
+{{< postmark top="AFLUEM" bottom="RETURNED" day="550" year="5.1.1" wide="true" >}}
 </div>
 </section>
 

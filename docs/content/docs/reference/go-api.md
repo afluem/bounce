@@ -5,7 +5,7 @@ description: The exported functions, types, errors and limits of package bounce.
 ---
 
 The package documentation, with runnable examples, is on
-[pkg.go.dev](https://pkg.go.dev/github.com/ehloguild/bounce). This page is
+[pkg.go.dev](https://pkg.go.dev/github.com/afluem/bounce). This page is
 a summary.
 
 ## Functions
