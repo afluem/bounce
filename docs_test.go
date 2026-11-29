@@ -47,7 +47,7 @@ var categoryDocs = []struct {
 		"Change the message or the route; the recipient address is not involved."},
 	{CategoryPolicy,
 		"The receiving side refused delivery by policy (X.7.0, X.7.1, X.7.2, X.7.15, X.7.17-19). Spam and reputation blocks usually arrive as 5.7.1, with the reason only in the text.",
-		"Read the diagnostic text and the receiving provider's documentation, and check whether the sending IP or domain is listed. The code alone does not say which policy applied."},
+		"Read the diagnostic text and the receiving provider's documentation, and check whether the sending IP or domain is listed. The code alone does not say which policy applied. X.7.17 and X.7.18 (RFC 7293) say the mailbox or its domain changed owner after the date the sender gave, which is about the recipient, so their suppression is `unknown`."},
 	{CategorySenderAuthentication,
 		"Authentication of the sender failed: SMTP AUTH credentials or mechanism (X.7.8, X.7.9, X.7.12-14), or SPF, DKIM, DMARC, ARC, reverse DNS, or a sender domain with a null MX (X.7.20-27, X.7.29).",
 		"Fix the sending domain's DNS records or the submission credentials."},

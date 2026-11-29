@@ -12,6 +12,7 @@ const (
 	srcGmail     = "https://support.google.com/a/answer/3726730 (retrieved 2026-11-29)"
 	srcExchange  = "https://learn.microsoft.com/en-us/exchange/mail-flow-best-practices/non-delivery-reports-in-exchange-online/non-delivery-reports-in-exchange-online (retrieved 2026-11-29)"
 	srcExchange3 = "https://learn.microsoft.com/en-us/troubleshoot/exchange/email-delivery/ndr/fix-error-code-550-4-4-7-in-exchange-online (retrieved 2026-11-29)"
+	srcRRVS      = "https://www.rfc-editor.org/rfc/rfc7293#section-12.2 (retrieved 2026-11-29)"
 	srcSynthetic = "synthetic"
 )
 
@@ -116,6 +117,12 @@ var classifyCases = []classifyCase{
 		FailurePermanent, CategoryProtocol, RetryNo, SuppressionNo, nil},
 	{"greeting refused", srcSynthetic, "554 5.7.1 Service unavailable; client host blocked", StageConnect,
 		FailurePermanent, CategoryPolicy, RetryNo, SuppressionNo, nil},
+	{"RRVS mailbox owner changed", srcRRVS, "550 5.7.17 receiver@example.com is no longer valid", StageMessage,
+		FailurePermanent, CategoryPolicy, RetryNo, SuppressionUnknown, nil},
+	{"RRVS domain owner changed", srcRRVS + "; text synthetic", "550 5.7.18 Domain owner has changed", StageRCPT,
+		FailurePermanent, CategoryPolicy, RetryNo, SuppressionUnknown, nil},
+	{"RRVS test not completed", srcRRVS + "; text synthetic", "550 5.7.19 RRVS test cannot be completed", StageRCPT,
+		FailurePermanent, CategoryPolicy, RetryNo, SuppressionNo, nil},
 	{"success", srcSynthetic, "250 2.1.5 Recipient OK", StageRCPT,
 		FailureNone, "", "", "", nil},
 	{"intermediate", srcSynthetic, "354 Start mail input", StageDATA,
@@ -158,8 +165,9 @@ func TestSuppressionConsiderOnlyWithAddressEvidence(t *testing.T) {
 				t.Fatalf("consider for %d without enhanced code at %q: %+v", code, stage, res)
 			}
 		}
-		for subject := range 8 {
-			for detail := range 31 {
+		subjects, details := registryBounds()
+		for subject := range subjects {
+			for detail := range details {
 				for _, cls := range []int{2, 4, 5} {
 					st := Status{class: uint16(cls), subject: uint16(subject), detail: uint16(detail)}
 					for _, stage := range stages {
@@ -177,6 +185,13 @@ func TestSuppressionConsiderOnlyWithAddressEvidence(t *testing.T) {
 			}
 		}
 	}
+}
+
+func registryBounds() (subjects, details int) {
+	for k := range registry {
+		subjects, details = max(subjects, int(k[0])+2), max(details, int(k[1])+2)
+	}
+	return subjects, details
 }
 
 func TestRuleTableDetailsDoNotOverlap(t *testing.T) {

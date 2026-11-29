@@ -1,0 +1,22 @@
+From: MAILER-DAEMON@mx.example.com
+To: sender@example.com
+Subject: Undeliverable mail
+MIME-Version: 1.0
+Content-Type: multipart/report; report-type=delivery-status; boundary=bp
+
+--bp
+Content-Type: text/plain charset="iso-2022-jp"
+
+The message could not be delivered.
+
+--bp
+Content-Type: message/delivery-status
+
+Reporting-MTA: dns; mx.example.com
+
+Final-Recipient: rfc822; victor@example.net
+Action: failed
+Status: 5.2.2
+Diagnostic-Code: smtp; 552 5.2.2 Mailbox full
+
+--bp--

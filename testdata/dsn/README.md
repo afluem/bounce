@@ -19,6 +19,9 @@ from that provider's public documentation. None comes from a real mailbox.
 | `contradiction.eml` | `Status: 5.1.1` with a 452 4.2.2 Diagnostic-Code, and Action delayed with a 5.x.x Status |
 | `no-reporting-mta.eml` | recipient group only, no per-message fields |
 | `bad-status.eml` | invalid Status value and an x-postfix diagnostic type |
+| `haraka-no-action.eml` | Haraka-style group with Final-Recipient only (no Action, no Status), followed by a complete group |
+| `no-status.eml` | three groups without Status: delivered with a 550 Diagnostic-Code, failed with a 250 one, failed with a 550 5.1.1 one |
+| `bad-part-header.eml` | text part whose Content-Type has no semicolon before its parameter |
 | `mdn.eml` | read receipt (message disposition notification), not a DSN |
 | `plain.eml` | plain-text bounce, not a DSN |
 | `no-final-recipient.eml` | recipient group without Final-Recipient (malformed) |

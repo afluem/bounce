@@ -38,6 +38,7 @@ returns a separate result for each.
 | `delivered` | `none` | delivered to the mailbox, which does not mean read |
 | `relayed` | `none` | handed to a system that sends no further DSNs |
 | `expanded` | `none` | delivered to an alias or list and expanded |
+| missing, or any other value | `unknown` | not defined by RFC 3464 |
 
 ## Matching a DSN to your message
 
@@ -87,8 +88,16 @@ and the Status decides `Failure`.
 
 ## Required fields
 
-A recipient group needs Final-Recipient and Action. A group without them,
-or one that repeats Final-Recipient, Action or Status with a different
-value, makes the DSN malformed. A missing Reporting-MTA is accepted: it is
-required by RFC 3464 section 3, but it does not change any recipient's
-outcome.
+A recipient group needs Final-Recipient. A group without it, or one that
+repeats Final-Recipient, Action or Status with a different value, makes
+the DSN malformed. A missing Reporting-MTA is accepted: it is required by
+RFC 3464 section 3, but it does not change any recipient's outcome.
+
+A missing Action is accepted too, although RFC 3464 section 2.3.3 requires
+the field: Haraka omits Action and Status when it gives up without a reply
+from the remote server (no MX, no such domain, null MX). The recipient
+comes back with an empty `Action`, and its `Failure` is `unknown`.
+
+A part before the delivery-status part whose Content-Type cannot be parsed
+is skipped. A multipart entity with an unparseable Content-Type makes the
+DSN malformed, because its boundary is unknown.

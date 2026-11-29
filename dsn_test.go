@@ -66,6 +66,18 @@ var dsnCases = []struct {
 	{"bad-status.eml", "mx.example.com", []wantRecipient{
 		{"olivia@example.net", ActionFailed, "", FailureUnknown, CategoryUnknown, RetryUnknown, SuppressionUnknown, nil},
 	}},
+	{"haraka-no-action.eml", "out.example.com", []wantRecipient{
+		{"peggy@example.org", "", "", FailureUnknown, CategoryUnknown, RetryUnknown, SuppressionUnknown, nil},
+		{"quinn@example.net", ActionFailed, "5.1.1", FailurePermanent, CategoryRecipientUnknown, RetryNo, SuppressionConsider, nil},
+	}},
+	{"no-status.eml", "mx.example.com", []wantRecipient{
+		{"rupert@example.net", ActionDelivered, "", FailureNone, "", "", "", []ConflictKind{ConflictActionStatusMismatch}},
+		{"sybil@example.net", ActionFailed, "", FailureUnknown, CategoryUnknown, RetryUnknown, SuppressionUnknown, []ConflictKind{ConflictActionStatusMismatch}},
+		{"trent@example.net", ActionFailed, "", FailurePermanent, CategoryRecipientUnknown, RetryNo, SuppressionConsider, nil},
+	}},
+	{"bad-part-header.eml", "mx.example.com", []wantRecipient{
+		{"victor@example.net", ActionFailed, "5.2.2", FailurePermanent, CategoryMailboxFull, RetryNo, SuppressionNo, nil},
+	}},
 }
 
 func readFixture(t *testing.T, name string) []byte {
@@ -260,7 +272,12 @@ func TestParseDSNGenerated(t *testing.T) {
 		{"not a field", report(oneRecipient + "garbage line\r\n"), ErrMalformedDSN, 0},
 		{"continuation first", report(" continued\r\n" + oneRecipient), ErrMalformedDSN, 0},
 		{"no recipients", report("Reporting-MTA: dns; mx.example.com\r\n"), ErrMalformedDSN, 0},
-		{"no action", report("Final-Recipient: rfc822; a@example.net\r\nStatus: 5.1.1\r\n"), ErrMalformedDSN, 0},
+		{"no action", report("Final-Recipient: rfc822; a@example.net\r\nStatus: 5.1.1\r\n"), nil, 1},
+		{"no final recipient after a valid group", report(oneRecipient + "\r\nAction: failed\r\nStatus: 5.1.1\r\n"), ErrMalformedDSN, 0},
+		{"invalid parameter on another part", strings.Replace(report(oneRecipient), "Content-Type: text/plain\r\n", "Content-Type: text/plain; charset\r\n", 1), nil, 1},
+		{"invalid parameter on the delivery-status part", strings.Replace(report(oneRecipient), "Content-Type: message/delivery-status\r\n", "Content-Type: message/delivery-status; charset\r\n", 1), nil, 1},
+		{"invalid parameter on a multipart", strings.Replace(report(oneRecipient), "boundary=b\r\n", "boundary=b; secret-carol@example.com\r\n", 1), ErrMalformedDSN, 0},
+		{"unparseable top-level content type", "Content-Type: text/plain charset=x\r\n\r\n" + oneRecipient, ErrNotDSN, 0},
 		{"empty part", report(""), ErrMalformedDSN, 0},
 		{"unsupported transfer encoding", strings.Replace(report(oneRecipient), "Content-Type: message/delivery-status\r\n", "Content-Type: message/delivery-status\r\nContent-Transfer-Encoding: x-uuencode\r\n", 1), ErrMalformedDSN, 0},
 		{"invalid base64", strings.Replace(report("!!!!"), "Content-Type: message/delivery-status\r\n", "Content-Type: message/delivery-status\r\nContent-Transfer-Encoding: base64\r\n", 1), ErrMalformedDSN, 0},
@@ -331,8 +348,9 @@ func TestDSNSuppressionConsiderOnlyWithAddressEvidence(t *testing.T) {
 		{Code: 452, Status: mustStatus(t, "4.2.2"), Lines: []string{""}}, {Code: 550, Status: mustStatus(t, "5.1.1"), Lines: []string{"", "5.7.1 blocked"}}}
 	addressRules := map[string]bool{"x.1.recipient": true, "x.1.null-mx": true, "556.domain": true}
 	for _, a := range actions {
-		for subject := range 8 {
-			for detail := range 31 {
+		subjects, details := registryBounds()
+		for subject := range subjects {
+			for detail := range details {
 				for _, cls := range []int{0, 2, 4, 5} {
 					st := Status{class: uint16(cls), subject: uint16(subject), detail: uint16(detail)}
 					if cls == 0 {
@@ -397,6 +415,9 @@ func FuzzParseDSN(f *testing.F) {
 			t.Fatalf("%d recipients", len(d.Recipients))
 		}
 		for _, r := range d.Recipients {
+			if rp := r.Diagnostic.Reply; rp != nil && (len(rp.Lines) == 0 || len(rp.Lines) > MaxReplyLines) {
+				t.Fatalf("diagnostic reply with %d lines", len(rp.Lines))
+			}
 			res := r.Classify()
 			if res.Suppression == SuppressionConsider && (r.Action != ActionFailed || res.Failure != FailurePermanent || len(res.Conflicts) > 0 ||
 				(res.Category != CategoryRecipientUnknown && res.Category != CategoryDomainUnknown)) {
@@ -466,5 +487,92 @@ func TestDiagnosticReplyFlattened(t *testing.T) {
 	want := []string{"The email account that you tried to reach does not exist. Please try", "double-checking.", "https://support.google.com/mail/?p=NoSuchUser gsmtp"}
 	if r == nil || r.Code != 550 || r.Status.String() != "5.1.1" || !reflect.DeepEqual(r.Lines, want) {
 		t.Fatalf("diagnosticReply = %+v", r)
+	}
+}
+
+func TestSplitFlattened(t *testing.T) {
+	tests := []struct {
+		text string
+		want []string
+	}{
+		{"a", []string{"a"}},
+		{"", []string{""}},
+		{"a 550-b 550 c", []string{"a", "b", "c"}},
+		{"a 550 b", []string{"a", "b"}},
+		{"a 550", []string{"a 550"}},
+		{"a 5501 b 550x c", []string{"a 5501 b 550x c"}},
+		{"a 551-b", []string{"a 551-b"}},
+		{"a 550-550-b", []string{"a", "550-b"}},
+		{"a 550 550 b", []string{"a", "550 b"}},
+		{"a  550-b", []string{"a ", "b"}},
+		{" 550-a", []string{"", "a"}},
+		{"a 550-", []string{"a", ""}},
+	}
+	for _, tt := range tests {
+		if got := splitFlattened(tt.text, "550"); !reflect.DeepEqual(got, tt.want) {
+			t.Errorf("splitFlattened(%q) = %q, want %q", tt.text, got, tt.want)
+		}
+	}
+}
+
+func TestDiagnosticReplyLineLimit(t *testing.T) {
+	flat := func(lines int) string {
+		return "550-5.1.1 a" + strings.Repeat(" 550-5.1.1 a", lines-2) + " 550 5.1.1 a"
+	}
+	if r := diagnosticReply(flat(MaxReplyLines)); r == nil || len(r.Lines) != MaxReplyLines {
+		t.Fatalf("reply at the line limit = %+v", r)
+	}
+	if r := diagnosticReply(flat(MaxReplyLines + 1)); r != nil {
+		t.Fatalf("reply over the line limit has %d lines, want nil", len(r.Lines))
+	}
+	group := "Final-Recipient: rfc822; a@example.net\r\nAction: failed\r\nStatus: 5.1.1\r\nDiagnostic-Code: smtp; 550-x" +
+		strings.Repeat(" 550-a", (MaxFieldBytes-40)/6) + "\r\n"
+	var b strings.Builder
+	for b.Len()+len(group)+2 < MaxDSNBytes-512 {
+		b.WriteString(group + "\r\n")
+	}
+	d, err := ParseDSN(strings.NewReader(report(b.String())))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, r := range d.Recipients {
+		if r.Diagnostic.Reply != nil || r.Diagnostic.Text == "" {
+			t.Fatalf("diagnostic over the line limit = reply %v, %d bytes of text", r.Diagnostic.Reply, len(r.Diagnostic.Text))
+		}
+		if res := r.Classify(); res.Category != CategoryRecipientUnknown || res.Suppression != SuppressionConsider {
+			t.Fatalf("classification without the diagnostic reply = %s", res)
+		}
+	}
+}
+
+func TestEvidenceRuleNames(t *testing.T) {
+	known := map[string]bool{"first-digit": true, "action": true, "class": true, "undefined": true, "unregistered": true,
+		"recipient-evaluated": true, "recipient-not-evaluated": true, "unrecognized": true}
+	for _, r := range statusRules {
+		known[r.id] = true
+	}
+	for _, r := range codeRules {
+		known[r.id] = true
+	}
+	check := func(res Result) {
+		t.Helper()
+		for _, e := range res.Basis {
+			if !known[e.Rule] {
+				t.Fatalf("rule %q is not a table row and is not listed in the Evidence doc: %+v", e.Rule, res)
+			}
+		}
+	}
+	stages := []Stage{StageUnknown, StageConnect, StageRCPT, StageMessage, Stage("bogus")}
+	statuses := []Status{{}, mustStatus(t, "5.1.1"), mustStatus(t, "5.0.0"), mustStatus(t, "4.7.40"), mustStatus(t, "2.0.0")}
+	for _, st := range statuses {
+		for _, code := range []int{250, 451, 550, 556} {
+			for _, stage := range stages {
+				check(ClassifyReply(Reply{Code: code, Status: st, Lines: []string{""}}, stage))
+			}
+			for _, a := range []Action{"", ActionFailed, ActionDelayed, ActionDelivered, "other"} {
+				check(Recipient{Action: a, Status: st}.Classify())
+				check(Recipient{Action: a, Status: st, Diagnostic: Diagnostic{Reply: &Reply{Code: code, Lines: []string{""}}}}.Classify())
+			}
+		}
 	}
 }

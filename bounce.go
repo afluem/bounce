@@ -136,6 +136,14 @@ const (
 
 // Evidence is one step of a classification: what was read and which rule
 // used it.
+//
+// Rule is the identifier of a row in the category tables, such as
+// "x.1.recipient" or "556.domain", or one of: "first-digit" (the class of a
+// reply code decided Failure), "action" (the DSN Action), "class" (the
+// class of the DSN Status), "undefined" (a registered enhanced code that no
+// category rule lists), "unregistered" (an enhanced code that is not in the
+// IANA registry), "recipient-evaluated" and "recipient-not-evaluated" (the
+// stage), and "unrecognized" (a Stage outside the constants).
 type Evidence struct {
 	Source Source `json:"source"`
 	Value  string `json:"value"`
@@ -158,7 +166,8 @@ const (
 	// a stage where no recipient was being evaluated.
 	ConflictStageCategoryMismatch ConflictKind = "stage_category_mismatch"
 	// ConflictActionStatusMismatch: a DSN Action and Status disagree, such
-	// as Action delayed with a 5.x.x Status.
+	// as Action delayed with a 5.x.x Status. Without a valid Status, the
+	// reply code in Diagnostic-Code is compared with the Action instead.
 	ConflictActionStatusMismatch ConflictKind = "action_status_mismatch"
 	// ConflictStatusDiagnosticMismatch: a DSN Status differs from its
 	// Diagnostic-Code: in class from the reply code, or in subject or detail
@@ -404,32 +413,39 @@ func dsnFailure(in input, res *Result) Failure {
 			Detail: fmt.Sprintf("Status %s differs from the Diagnostic-Code enhanced code %s", in.status, diag),
 		})
 	}
+	fromReply := class == 0 && in.reply != nil
+	if fromReply {
+		class = in.reply.Code / 100
+	}
 	mismatch := func(want string) {
+		found := "Status " + in.status.String()
+		if fromReply {
+			found = "Diagnostic-Code reply code " + strconv.Itoa(in.reply.Code)
+		}
 		res.Conflicts = append(res.Conflicts, Conflict{
 			Kind:   ConflictActionStatusMismatch,
-			Detail: fmt.Sprintf("Action %s with Status %s; %s", in.action, in.status, want),
+			Detail: fmt.Sprintf("Action %s with %s; expected class %s", in.action, found, want),
 		})
 	}
 	switch in.action {
 	case ActionDelivered, ActionRelayed, ActionExpanded:
 		if class == 4 || class == 5 {
-			mismatch("expected a 2.x.x Status")
+			mismatch("2")
 		}
 		return FailureNone
 	case ActionDelayed:
 		if class == 5 || class == 2 {
-			mismatch("expected a 4.x.x Status")
+			mismatch("4")
 		}
 		return FailureTemporary
 	case ActionFailed:
-		if class == 0 && in.reply != nil {
+		if fromReply {
 			res.Basis = append(res.Basis, Evidence{Source: SourceDSNDiagnostic, Value: strconv.Itoa(in.reply.Code), Rule: "first-digit"})
-			class = in.reply.Code / 100
 		} else if class != 0 {
 			res.Basis = append(res.Basis, Evidence{Source: SourceDSNStatus, Value: in.status.String(), Rule: "class"})
 		}
 		if class == 2 {
-			mismatch("expected a 4.x.x or 5.x.x Status")
+			mismatch("4 or 5")
 			return FailureUnknown
 		}
 		f := failureFromClass(class)

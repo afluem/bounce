@@ -11,7 +11,7 @@ wraps `ErrTooLarge`, with no partial result.
 | Constant | Value | Applies to |
 |---|---|---|
 | `MaxReplyBytes` | 64 KiB | one SMTP reply |
-| `MaxReplyLines` | 128 | lines in one SMTP reply |
+| `MaxReplyLines` | 128 | lines in one SMTP reply; a DSN Diagnostic-Code with more lines keeps its text and has no parsed reply |
 | `MaxDSNBytes` | 4 MiB | bytes read from the DSN, up to the end of the delivery-status part |
 | `MaxMIMEDepth` | 8 | multipart nesting |
 | `MaxMIMEParts` | 64 | parts examined in one multipart entity |

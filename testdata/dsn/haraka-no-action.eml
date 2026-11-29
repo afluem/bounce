@@ -1,0 +1,26 @@
+From: MAILER-DAEMON@out.example.com
+To: sender@example.com
+Subject: failure notice
+Auto-Submitted: auto-replied
+MIME-Version: 1.0
+Content-Type: multipart/report; report-type=delivery-status; boundary="h2"
+
+--h2
+Content-Type: text/plain
+
+No Such Domain: example.org
+
+--h2
+Content-Type: message/delivery-status
+
+Reporting-MTA: dns;out.example.com
+
+Final-Recipient: rfc822;peggy@example.org
+
+Final-Recipient: rfc822;quinn@example.net
+Action: failed
+Status: 5.1.1 (550 User unknown)
+Remote-MTA: mx.example.net
+Diagnostic-Code: smtp;550 5.1.1 User unknown
+
+--h2--

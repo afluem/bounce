@@ -124,9 +124,10 @@ The receiving side refused delivery by policy (X.7.0, X.7.1, X.7.2, X.7.15, X.7.
 
 | Rule | Codes | Suppression |
 |---|---|---|
-| `x.7.policy` | X.7.0, X.7.1, X.7.2, X.7.15, X.7.17, X.7.18, X.7.19 | `no` |
+| `x.7.policy` | X.7.0, X.7.1, X.7.2, X.7.15, X.7.19 | `no` |
+| `x.7.owner-changed` | X.7.17, X.7.18 | `unknown` |
 
-Next step: Read the diagnostic text and the receiving provider's documentation, and check whether the sending IP or domain is listed. The code alone does not say which policy applied.
+Next step: Read the diagnostic text and the receiving provider's documentation, and check whether the sending IP or domain is listed. The code alone does not say which policy applied. X.7.17 and X.7.18 (RFC 7293) say the mailbox or its domain changed owner after the date the sender gave, which is about the recipient, so their suppression is `unknown`.
 
 ## `sender_authentication`
 

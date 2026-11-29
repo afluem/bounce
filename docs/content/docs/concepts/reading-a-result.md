@@ -76,5 +76,5 @@ Disagreements between codes, recorded as found. A conflict sets `Retry` to
 | `class_mismatch` | `550 4.2.2`; RFC 2034 section 4 requires the classes to agree |
 | `line_status_mismatch` | a multiline reply with 5.1.1 on one line and 5.7.1 on another |
 | `stage_category_mismatch` | 5.1.1 in reply to MAIL FROM, before any recipient was named |
-| `action_status_mismatch` | Action delayed with Status 5.1.1 |
+| `action_status_mismatch` | Action delayed with Status 5.1.1; without a Status, Action delivered with a Diagnostic-Code of `550 5.1.1` |
 | `status_diagnostic_mismatch` | Status 5.1.1 with a Diagnostic-Code of `452 4.2.2` or `550 5.7.1` |

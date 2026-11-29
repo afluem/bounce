@@ -13,6 +13,7 @@ Status checked on rfc-editor.org, datatracker.ietf.org and iana.org on
 | RFC 7504, RFC 7505 | reply codes 521 and 556, X.1.10 (null MX) | |
 | RFC 2034 section 4 | where the enhanced code sits in a reply | the classes must agree; a disagreement becomes a conflict |
 | RFC 3463, RFC 5248 | enhanced code syntax and registry | IANA registry revision 2024-12-06, embedded |
+| RFC 7293 section 15.3 | X.7.17 and X.7.18 (mailbox or domain owner changed) | suppression `unknown`: the codes are about the recipient, not the sender |
 | RFC 3464 | DSN fields and actions | |
 | RFC 3461 section 9.2 | the `smtp` diagnostic type | |
 | RFC 6522 | multipart/report, including nested reports | obsoletes RFC 3462 |
@@ -29,6 +30,8 @@ Status checked on rfc-editor.org, datatracker.ietf.org and iana.org on
   apply it. bounce does not apply it either.
 - RFC 3464 section 3 requires Reporting-MTA. A DSN without it is accepted,
   because the recipient outcomes are still valid.
+- RFC 3464 section 2.3.3 requires Action. A recipient group without it is
+  accepted with `Failure` `unknown`, because Haraka sends such groups.
 - When a reporting MTA joins a multiline reply into one Diagnostic-Code
   line, bounce splits it back into lines at each later occurrence of the
   same reply code, so differing enhanced codes still produce a conflict.

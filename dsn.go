@@ -91,7 +91,8 @@ type Diagnostic struct {
 	// Reply is the SMTP reply in Text when Type is "smtp" and Text starts
 	// with a valid reply code; nil otherwise. A multiline reply that the
 	// reporting MTA flattened into one line is split back into lines at
-	// each later occurrence of the same reply code.
+	// each later occurrence of the same reply code; one that splits into
+	// more than MaxReplyLines lines is not parsed and Reply is nil.
 	Reply *Reply `json:"reply,omitempty"`
 }
 
@@ -111,7 +112,9 @@ type DSN struct {
 type Recipient struct {
 	OriginalRecipient Address `json:"original_recipient,omitzero"`
 	FinalRecipient    Address `json:"final_recipient"`
-	Action            Action  `json:"action"`
+	// Action is the Action field; "" when the group has none, as in the
+	// reports Haraka sends for a failure without a remote reply.
+	Action Action `json:"action"`
 	// Status is the Status field; the zero Status when it is missing or
 	// not a valid enhanced status code, whose raw value stays in Fields.
 	Status          Status     `json:"status,omitzero"`
@@ -129,9 +132,11 @@ type Recipient struct {
 // is a failure: delivered, relayed and expanded are FailureNone, delayed is
 // FailureTemporary, and failed takes its permanence from the Status class
 // (RFC 3464 allows failed with a 4.x.x Status: the reporting MTA gave up on
-// a transient condition, so Retry is RetryUnknown). The Category comes from
+// a transient condition, so Retry is RetryUnknown). A missing Action or one
+// outside the constants is FailureUnknown. The Category comes from
 // Status or, when Status is missing or less specific in the same class
-// (such as 5.0.0), from the enhanced code in Diagnostic-Code.
+// (such as 5.0.0), from the enhanced code in Diagnostic-Code. Without a
+// valid Status, the reply code in Diagnostic-Code stands in for its class.
 //
 // For Action delayed, Retry is RetryYes because the reporting MTA is still
 // retrying until WillRetryUntil; it does not ask the caller to resend.
@@ -149,13 +154,14 @@ func (r Recipient) Classify() Result {
 // notification in it: a multipart/report (RFC 6522) with a
 // message/delivery-status part (RFC 3464), or the RFC 6533
 // global-delivery-status equivalents. The report may be nested in other
-// multipart entities; message/rfc822 parts are never entered.
+// multipart entities; message/rfc822 parts are never entered. A part
+// that is not multipart and whose Content-Type cannot be parsed is skipped.
 //
 // Errors wrap ErrNotDSN, ErrMalformedDSN or ErrTooLarge and name the line
 // or part, never its content; an error returned by r is returned
-// unchanged. A recipient group without Final-Recipient or Action is
-// malformed; a missing Reporting-MTA and a missing or invalid Status are
-// not.
+// unchanged. A recipient group without Final-Recipient is malformed; a
+// missing Reporting-MTA, a missing Action and a missing or invalid Status
+// are not.
 func ParseDSN(r io.Reader) (*DSN, error) {
 	lr := &limitReader{r: r, left: MaxDSNBytes}
 	msg, err := mail.ReadMessage(bufio.NewReader(lr))
@@ -241,7 +247,10 @@ func (w *walker) find(h textproto.MIMEHeader, body io.Reader, depth int) ([]byte
 	}
 	mt, params, err := mime.ParseMediaType(ct)
 	if err != nil {
-		return nil, fmt.Errorf("%w: invalid Content-Type at MIME depth %d", ErrMalformedDSN, depth)
+		mt, params = bareMediaType(ct), nil
+		if strings.HasPrefix(mt, "multipart/") {
+			return nil, fmt.Errorf("%w: invalid Content-Type at MIME depth %d", ErrMalformedDSN, depth)
+		}
 	}
 	switch {
 	case mt == "message/delivery-status" || mt == "message/global-delivery-status":
@@ -285,6 +294,14 @@ func (w *walker) find(h textproto.MIMEHeader, body io.Reader, depth int) ([]byte
 		}
 	}
 	return nil, nil
+}
+
+func bareMediaType(ct string) string {
+	ct = strings.TrimSpace(ct)
+	if i := strings.IndexAny(ct, "; \t"); i >= 0 {
+		ct = ct[:i]
+	}
+	return strings.ToLower(ct)
 }
 
 func (w *walker) decode(h textproto.MIMEHeader, body io.Reader) ([]byte, error) {
@@ -486,9 +503,6 @@ func parseRecipient(g []rawField) (Recipient, error) {
 	if !haveFinal || r.FinalRecipient.Address == "" {
 		return Recipient{}, errors.New("has no Final-Recipient")
 	}
-	if !haveAction || r.Action == "" {
-		return Recipient{}, errors.New("has no Action")
-	}
 	return r, nil
 }
 
@@ -547,9 +561,13 @@ func diagnosticReply(text string) *Reply {
 	if len(text) < 4 || !validCode(text[:3]) || (text[3] != ' ' && text[3] != '-') {
 		return nil
 	}
+	segs := splitFlattened(text[4:], text[:3])
+	if len(segs) > MaxReplyLines {
+		return nil
+	}
 	code := int(text[0]-'0')*100 + int(text[1]-'0')*10 + int(text[2]-'0')
 	r := &Reply{Code: code}
-	for i, seg := range splitFlattened(text[4:], text[:3]) {
+	for i, seg := range segs {
 		st, rest, ok := splitStatus(seg)
 		if i == 0 && ok {
 			r.Status = st
@@ -566,17 +584,20 @@ func diagnosticReply(text string) *Reply {
 // one line at each later " <code>-" or " <code> " marker.
 func splitFlattened(text, code string) []string {
 	var out []string
+	marker := " " + code
+	start, from := 0, 0
 	for {
-		i := -1
-		for _, sep := range []string{" " + code + "-", " " + code + " "} {
-			if j := strings.Index(text, sep); j >= 0 && (i < 0 || j < i) {
-				i = j
-			}
-		}
+		i := strings.Index(text[from:], marker)
 		if i < 0 {
-			return append(out, text)
+			return append(out, text[start:])
 		}
-		out = append(out, text[:i])
-		text = text[i+len(code)+2:]
+		i += from
+		end := i + len(marker)
+		if end < len(text) && (text[end] == '-' || text[end] == ' ') {
+			out = append(out, text[start:i])
+			start, from = end+1, end+1
+		} else {
+			from = i + 1
+		}
 	}
 }
