@@ -17,7 +17,7 @@ Status checked on rfc-editor.org, datatracker.ietf.org and iana.org on
 | RFC 7293 section 15.3 | X.7.17 and X.7.18 (mailbox or domain owner changed) | suppression `unknown`: the codes are about the recipient, not the sender |
 | RFC 3464 | DSN fields and actions | |
 | RFC 3461 section 9.2 | the `smtp` diagnostic type | |
-| RFC 6522 | multipart/report, including nested reports | obsoletes RFC 3462 |
+| RFC 6522 | multipart/report, including nested reports; the header of the returned message in the third part | obsoletes RFC 3462 |
 | RFC 6533 | global-delivery-status | accepted; utf-8 addresses kept as sent |
 
 ## Where bounce departs from the text

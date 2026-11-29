@@ -30,8 +30,8 @@
 // The package makes no network calls, reads no files and does not log.
 // Results contain the server's text as sent, which may include addresses,
 // IP addresses and URLs. ParseReply rejects control characters, but a Reply
-// built by the caller may contain them; escaping text for logs and
-// terminals is the caller's responsibility.
+// built by the caller, DSN.Header and DSN.OriginalHeader may contain them;
+// escaping text for logs and terminals is the caller's responsibility.
 package bounce
 
 import (

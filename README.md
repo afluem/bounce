@@ -86,9 +86,13 @@ for _, rcpt := range dsn.Recipients {
 
 `ParseDSN` finds the `message/delivery-status` part of a
 `multipart/report`, including RFC 6533 `global-delivery-status` and reports
-nested in other multipart entities, and stops there. The original message
-that follows the report is not buffered. Input is capped at 4 MiB, 8 MIME levels, 64 parts
-per level, 1000 recipients and 10000 fields.
+nested in other multipart entities. To match the notification to the
+message you sent, `dsn.Header` holds the header of the notification (its
+`To` field carries your VERP address) and `dsn.OriginalHeader` holds the
+header of the returned message when the report carries it (its
+`Message-ID`, for example). The body of the returned message is not read.
+Input is capped at 4 MiB, 8 MIME levels, 64 parts per level, 1000
+recipients, 10000 fields and 64 KiB of returned-message header.
 
 ## How a result is built
 

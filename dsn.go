@@ -16,13 +16,17 @@ import (
 )
 
 // Limits applied by ParseDSN. Input over a limit returns an error wrapping
-// ErrTooLarge and no partial result.
+// ErrTooLarge and no partial result, except for MaxOriginalHeaderBytes.
 const (
 	// MaxDSNBytes bounds the bytes read from the reader. Reading stops after
-	// the delivery-status part; an original message that follows it is read
-	// at most as far as the read-ahead of the internal buffers (a few KiB)
-	// and is never buffered as a whole.
+	// the delivery-status part and the header of the returned message that
+	// may follow it. The body of the returned message is read at most as
+	// far as the read-ahead of the internal buffers (a few KiB) and is
+	// never buffered.
 	MaxDSNBytes = 4 << 20
+	// MaxOriginalHeaderBytes bounds the header of the returned message. A
+	// longer header is not an error: DSN.OriginalHeader stays nil.
+	MaxOriginalHeaderBytes = 64 << 10
 	// MaxMIMEDepth bounds multipart nesting.
 	MaxMIMEDepth = 8
 	// MaxMIMEParts bounds the parts examined in one multipart entity.
@@ -96,9 +100,19 @@ type Diagnostic struct {
 	Reply *Reply `json:"reply,omitempty"`
 }
 
-// DSN is a parsed delivery status notification: the per-message fields and
-// one entry per recipient (RFC 3464 section 2).
+// DSN is a parsed delivery status notification: the header of the
+// notification, the per-message fields, one entry per recipient (RFC 3464
+// section 2), and the header of the returned message when the report
+// carries it.
 type DSN struct {
+	// Header is the header of the notification message itself, with field
+	// names in canonical form. Its To field is the address the
+	// notification was sent to, which holds the VERP token of a sender
+	// that uses one; some reporting MTAs also set References, In-Reply-To
+	// or X-Failed-Recipients. Values are kept as sent: RFC 2047 words are
+	// not decoded and control characters are not removed.
+	Header mail.Header `json:"header,omitempty"`
+
 	ReportingMTA       MTA         `json:"reporting_mta,omitzero"`
 	DSNGateway         MTA         `json:"dsn_gateway,omitzero"`
 	ReceivedFromMTA    MTA         `json:"received_from_mta,omitzero"`
@@ -106,6 +120,16 @@ type DSN struct {
 	ArrivalDate        time.Time   `json:"arrival_date,omitzero"`
 	Fields             []Field     `json:"fields"`
 	Recipients         []Recipient `json:"recipients"`
+
+	// OriginalHeader is the header of the returned message (RFC 6522
+	// section 3), such as its Message-ID, with values kept as sent like
+	// those of Header. It is read from the part that follows the
+	// delivery-status part when that part is message/rfc822,
+	// text/rfc822-headers, message/global or message/global-headers, and
+	// is nil when there is no such part, when its header cannot be parsed
+	// or when it is longer than MaxOriginalHeaderBytes. The body of the
+	// returned message is not read.
+	OriginalHeader mail.Header `json:"original_header,omitempty"`
 }
 
 // Recipient is one per-recipient group of a DSN.
@@ -156,6 +180,9 @@ func (r Recipient) Classify() Result {
 // global-delivery-status equivalents. The report may be nested in other
 // multipart entities; message/rfc822 parts are never entered. A part
 // that is not multipart and whose Content-Type cannot be parsed is skipped.
+// The header of the notification and, when the next part holds it, the
+// header of the returned message are kept for matching the notification to
+// the message that was sent.
 //
 // Errors wrap ErrNotDSN, ErrMalformedDSN or ErrTooLarge and name the line
 // or part, never its content; an error returned by r is returned
@@ -169,11 +196,11 @@ func ParseDSN(r io.Reader) (*DSN, error) {
 		return nil, lr.wrap(err, "message header")
 	}
 	w := walker{lr: lr}
-	body, err := w.find(textproto.MIMEHeader(msg.Header), msg.Body, 0)
+	found, err := w.find(textproto.MIMEHeader(msg.Header), msg.Body, 0)
 	if err != nil {
 		return nil, err
 	}
-	if body == nil {
+	if !found {
 		if w.declared {
 			return nil, fmt.Errorf("%w: multipart/report declares delivery-status but has no delivery-status part", ErrMalformedDSN)
 		}
@@ -186,7 +213,12 @@ func ParseDSN(r io.Reader) (*DSN, error) {
 		}
 		return nil, fmt.Errorf("%w: no message/delivery-status part", ErrNotDSN)
 	}
-	return parseDeliveryStatus(body)
+	d, err := parseDeliveryStatus(w.status)
+	if err != nil {
+		return nil, err
+	}
+	d.Header, d.OriginalHeader = msg.Header, w.original
+	return d, nil
 }
 
 type limitReader struct {
@@ -238,26 +270,34 @@ type walker struct {
 	lr          *limitReader
 	declared    bool
 	otherReport string
+	status      []byte
+	statusDepth int
+	original    mail.Header
 }
 
-func (w *walker) find(h textproto.MIMEHeader, body io.Reader, depth int) ([]byte, error) {
+func (w *walker) find(h textproto.MIMEHeader, body io.Reader, depth int) (bool, error) {
 	ct := h.Get("Content-Type")
 	if ct == "" {
-		return nil, nil
+		return false, nil
 	}
 	mt, params, err := mime.ParseMediaType(ct)
 	if err != nil {
 		mt, params = bareMediaType(ct), nil
 		if strings.HasPrefix(mt, "multipart/") {
-			return nil, fmt.Errorf("%w: invalid Content-Type at MIME depth %d", ErrMalformedDSN, depth)
+			return false, fmt.Errorf("%w: invalid Content-Type at MIME depth %d", ErrMalformedDSN, depth)
 		}
 	}
 	switch {
 	case mt == "message/delivery-status" || mt == "message/global-delivery-status":
-		return w.decode(h, body)
+		data, err := w.decode(h, body)
+		if err != nil {
+			return false, err
+		}
+		w.status, w.statusDepth = data, depth
+		return true, nil
 	case strings.HasPrefix(mt, "multipart/"):
 		if depth >= MaxMIMEDepth {
-			return nil, fmt.Errorf("%w: MIME nesting deeper than %d", ErrTooLarge, MaxMIMEDepth)
+			return false, fmt.Errorf("%w: MIME nesting deeper than %d", ErrTooLarge, MaxMIMEDepth)
 		}
 		if mt == "multipart/report" {
 			switch rt := strings.ToLower(params["report-type"]); rt {
@@ -268,32 +308,81 @@ func (w *walker) find(h textproto.MIMEHeader, body io.Reader, depth int) ([]byte
 				if w.otherReport == "" {
 					w.otherReport = rt
 				}
-				return nil, nil
+				return false, nil
 			}
 		}
 		boundary := params["boundary"]
 		if boundary == "" {
-			return nil, fmt.Errorf("%w: %s at MIME depth %d has no boundary", ErrMalformedDSN, mt, depth)
+			return false, fmt.Errorf("%w: %s at MIME depth %d has no boundary", ErrMalformedDSN, mt, depth)
 		}
 		mr := multipart.NewReader(body, boundary)
 		for i := 0; ; i++ {
 			p, err := mr.NextRawPart()
 			if errors.Is(err, io.EOF) {
-				return nil, nil
+				return false, nil
 			}
 			if err != nil {
-				return nil, w.lr.wrap(err, fmt.Sprintf("part %d at MIME depth %d", i+1, depth+1))
+				return false, w.lr.wrap(err, fmt.Sprintf("part %d at MIME depth %d", i+1, depth+1))
 			}
 			if i >= MaxMIMEParts {
-				return nil, fmt.Errorf("%w: more than %d parts at MIME depth %d", ErrTooLarge, MaxMIMEParts, depth+1)
+				return false, fmt.Errorf("%w: more than %d parts at MIME depth %d", ErrTooLarge, MaxMIMEParts, depth+1)
 			}
-			data, err := w.find(p.Header, p, depth+1)
-			if err != nil || data != nil {
-				return data, err
+			found, err := w.find(p.Header, p, depth+1)
+			if err != nil {
+				return false, err
+			}
+			if found {
+				if w.statusDepth == depth+1 {
+					err = w.readOriginal(mr)
+				}
+				return err == nil, err
 			}
 		}
 	}
-	return nil, nil
+	return false, nil
+}
+
+func (w *walker) readOriginal(mr *multipart.Reader) error {
+	p, err := mr.NextRawPart()
+	if err != nil {
+		return w.lr.err
+	}
+	ct := p.Header.Get("Content-Type")
+	mt, _, err := mime.ParseMediaType(ct)
+	if err != nil {
+		mt = bareMediaType(ct)
+	}
+	switch mt {
+	case "message/rfc822", "text/rfc822-headers", "message/global", "message/global-headers":
+	default:
+		return nil
+	}
+	body, ok := transferDecoder(p.Header, p)
+	if !ok {
+		return nil
+	}
+	lim := &io.LimitedReader{R: body, N: MaxOriginalHeaderBytes + 1}
+	br := bufio.NewReader(lim)
+	msg, err := mail.ReadMessage(br)
+	if w.lr.err != nil {
+		return w.lr.err
+	}
+	if err == nil && len(msg.Header) > 0 && (lim.N > 0 || br.Buffered() > 0) {
+		w.original = msg.Header
+	}
+	return nil
+}
+
+func transferDecoder(h textproto.MIMEHeader, body io.Reader) (io.Reader, bool) {
+	switch strings.ToLower(strings.TrimSpace(h.Get("Content-Transfer-Encoding"))) {
+	case "", "7bit", "8bit", "binary":
+		return body, true
+	case "quoted-printable":
+		return quotedprintable.NewReader(body), true
+	case "base64":
+		return base64.NewDecoder(base64.StdEncoding, body), true
+	}
+	return nil, false
 }
 
 func bareMediaType(ct string) string {
@@ -305,13 +394,8 @@ func bareMediaType(ct string) string {
 }
 
 func (w *walker) decode(h textproto.MIMEHeader, body io.Reader) ([]byte, error) {
-	switch cte := strings.ToLower(strings.TrimSpace(h.Get("Content-Transfer-Encoding"))); cte {
-	case "", "7bit", "8bit", "binary":
-	case "quoted-printable":
-		body = quotedprintable.NewReader(body)
-	case "base64":
-		body = base64.NewDecoder(base64.StdEncoding, body)
-	default:
+	body, ok := transferDecoder(h, body)
+	if !ok {
 		return nil, fmt.Errorf("%w: unsupported Content-Transfer-Encoding on the delivery-status part", ErrMalformedDSN)
 	}
 	data, err := io.ReadAll(body)

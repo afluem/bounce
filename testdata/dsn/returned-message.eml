@@ -1,0 +1,43 @@
+Return-path: <>
+From: Mail Delivery System <Mailer-Daemon@mail.example.com>
+To: bounce+0a1b2c-wendy=example.net@example.com
+References: <msg-0002@example.com>
+Auto-Submitted: auto-replied
+X-Failed-Recipients: wendy@example.net
+Subject: Mail delivery failed: returning message to sender
+Message-Id: <E1abcde-0001@mail.example.com>
+Date: Sat, 28 Nov 2026 11:00:05 +0000
+MIME-Version: 1.0
+Content-Type: multipart/report; report-type=delivery-status; boundary=rm
+
+--rm
+Content-type: text/plain; charset=us-ascii
+
+This message was created automatically by mail delivery software.
+
+--rm
+Content-type: message/delivery-status
+
+Reporting-MTA: dns; mail.example.com
+
+Action: failed
+Final-Recipient: rfc822;wendy@example.net
+Status: 5.0.0
+Remote-MTA: dns; mx.example.net
+Diagnostic-Code: smtp; 550 5.1.1 <wendy@example.net>: Recipient address rejected: User unknown
+
+--rm
+Content-type: message/rfc822
+
+Return-path: <bounce+0a1b2c-wendy=example.net@example.com>
+Message-ID: <msg-0002@example.com>
+From: Example Newsletter <news@example.com>
+To: wendy@example.net
+Subject: =?utf-8?q?Novidades_de_novembro?=
+X-Campaign: 2026-11
+
+Hello Wendy,
+
+this is the body of the returned message.
+
+--rm--

@@ -78,6 +78,9 @@ var dsnCases = []struct {
 	{"bad-part-header.eml", "mx.example.com", []wantRecipient{
 		{"victor@example.net", ActionFailed, "5.2.2", FailurePermanent, CategoryMailboxFull, RetryNo, SuppressionNo, nil},
 	}},
+	{"returned-message.eml", "mail.example.com", []wantRecipient{
+		{"wendy@example.net", ActionFailed, "5.0.0", FailurePermanent, CategoryRecipientUnknown, RetryNo, SuppressionConsider, nil},
+	}},
 }
 
 func readFixture(t *testing.T, name string) []byte {
@@ -183,6 +186,152 @@ func TestParseDSNFields(t *testing.T) {
 	r = d.Recipients[0]
 	if r.Diagnostic.Type != "x-postfix" || r.Diagnostic.Reply != nil || r.Fields[2] != (Field{"Status", "5.1"}) {
 		t.Errorf("bad-status recipient = %+v", r)
+	}
+}
+
+func TestParseDSNHeaders(t *testing.T) {
+	d, err := ParseDSN(bytes.NewReader(readFixture(t, "returned-message.eml")))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for name, want := range map[string]string{
+		"To":                  "bounce+0a1b2c-wendy=example.net@example.com",
+		"references":          "<msg-0002@example.com>",
+		"X-Failed-Recipients": "wendy@example.net",
+		"Auto-Submitted":      "auto-replied",
+	} {
+		if got := d.Header.Get(name); got != want {
+			t.Errorf("Header %s = %q, want %q", name, got, want)
+		}
+	}
+	for name, want := range map[string]string{
+		"Message-Id": "<msg-0002@example.com>",
+		"X-Campaign": "2026-11",
+		"Subject":    "=?utf-8?q?Novidades_de_novembro?=",
+	} {
+		if got := d.OriginalHeader.Get(name); got != want {
+			t.Errorf("OriginalHeader %s = %q, want %q", name, got, want)
+		}
+	}
+	if len(d.OriginalHeader) != 6 {
+		t.Errorf("OriginalHeader has %d fields, want 6: %v", len(d.OriginalHeader), d.OriginalHeader)
+	}
+
+	d, err = ParseDSN(bytes.NewReader(readFixture(t, "postfix-gmail.eml")))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if d.Header.Get("Subject") != "Undelivered Mail Returned to Sender" || d.OriginalHeader.Get("To") != "alice@example.net" || len(d.OriginalHeader) != 3 {
+		t.Errorf("postfix headers = %v, original %v", d.Header, d.OriginalHeader)
+	}
+
+	d, err = ParseDSN(bytes.NewReader(readFixture(t, "nested.eml")))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if d.Header.Get("Content-Type") == "" || d.OriginalHeader != nil {
+		t.Errorf("nested headers = %v, original %v", d.Header, d.OriginalHeader)
+	}
+
+	d, err = ParseDSN(strings.NewReader("Content-Type: message/delivery-status\r\nTo: sender@example.com\r\n\r\n" + oneRecipient))
+	if err != nil || d.Header.Get("To") != "sender@example.com" || d.OriginalHeader != nil {
+		t.Errorf("bare delivery-status = %v, %v, %v", d, d.Header, err)
+	}
+}
+
+func TestParseDSNOriginalHeader(t *testing.T) {
+	third := func(header, body string) string {
+		return strings.Replace(report(oneRecipient), "--b--", "--b\r\n"+header+"\r\n"+body+"\r\n--b--", 1)
+	}
+	const headers = "Message-ID: <m1@example.com>\r\nSubject: hello\r\n folded\r\n"
+	tests := []struct {
+		name  string
+		in    string
+		msgID string
+	}{
+		{"rfc822 with a body", third("Content-Type: message/rfc822\r\n", headers+"\r\nbody\r\n"), "<m1@example.com>"},
+		{"rfc822-headers without a blank line", third("Content-Type: text/rfc822-headers\r\n", headers), "<m1@example.com>"},
+		{"rfc822-headers with parameters", third("Content-Type: text/rfc822-headers; charset=\"utf-8\"\r\n", headers), "<m1@example.com>"},
+		{"global", third("Content-Type: message/global\r\n", headers+"\r\nbody\r\n"), "<m1@example.com>"},
+		{"global-headers", third("Content-Type: message/global-headers\r\n", headers), "<m1@example.com>"},
+		{"upper case type", third("Content-Type: Message/RFC822\r\n", headers), "<m1@example.com>"},
+		{"unparseable type parameter", third("Content-Type: text/rfc822-headers; charset\r\n", headers), "<m1@example.com>"},
+		{"base64", third("Content-Type: text/rfc822-headers\r\nContent-Transfer-Encoding: base64\r\n", "TWVzc2FnZS1JRDogPG0xQGV4YW1wbGUuY29tPg0KU3ViamVjdDogaGVsbG8NCg=="), "<m1@example.com>"},
+		{"quoted-printable", third("Content-Type: text/rfc822-headers\r\nContent-Transfer-Encoding: quoted-printable\r\n", "Message-ID: <m1=40example.com>\r\n"), "<m1@example.com>"},
+		{"unsupported transfer encoding", third("Content-Type: text/rfc822-headers\r\nContent-Transfer-Encoding: x-uuencode\r\n", headers), ""},
+		{"no third part", report(oneRecipient), ""},
+		{"another type", third("Content-Type: text/plain\r\n", headers), ""},
+		{"no content type", third("", headers), ""},
+		{"only the next part is read", third("Content-Type: text/plain\r\n", "x\r\n--b\r\nContent-Type: message/rfc822\r\n\r\n"+headers), ""},
+		{"not a header", third("Content-Type: message/rfc822\r\n", "this is not a header\r\n"), ""},
+		{"empty", third("Content-Type: message/rfc822\r\n", ""), ""},
+		{"header at the size limit", third("Content-Type: message/rfc822\r\n", headers+"X-Pad: "+strings.Repeat("z", MaxOriginalHeaderBytes-len(headers)-len("X-Pad: \r\n\r\n"))+"\r\n\r\nbody\r\n"), "<m1@example.com>"},
+		{"header over the size limit", third("Content-Type: message/rfc822\r\n", headers+"X-Pad: "+strings.Repeat("z", MaxOriginalHeaderBytes)+"\r\n\r\nbody\r\n"), ""},
+		{"many fields over the size limit", third("Content-Type: text/rfc822-headers\r\n", headers+strings.Repeat("X-Pad: "+strings.Repeat("z", 990)+"\r\n", 70)), ""},
+		{"input ends inside the returned message", strings.TrimSuffix(third("Content-Type: message/rfc822\r\n", headers), "\r\n--b--\r\n"), ""},
+		{"input ends at the third part boundary", strings.Replace(report(oneRecipient), "--b--\r\n", "--b\r\n", 1), ""},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			d, err := ParseDSN(strings.NewReader(tt.in))
+			if err != nil {
+				t.Fatalf("ParseDSN: %v", err)
+			}
+			if len(d.Recipients) != 1 || d.Header.Get("Mime-Version") != "1.0" {
+				t.Fatalf("recipients %d, header %v", len(d.Recipients), d.Header)
+			}
+			if got := d.OriginalHeader.Get("Message-Id"); got != tt.msgID || (tt.msgID == "") != (d.OriginalHeader == nil) {
+				t.Fatalf("OriginalHeader = %v, want Message-ID %q", d.OriginalHeader, tt.msgID)
+			}
+		})
+	}
+}
+
+type countingReader struct {
+	r io.Reader
+	n int
+}
+
+func (c *countingReader) Read(p []byte) (int, error) {
+	n, err := c.r.Read(p)
+	c.n += n
+	return n, err
+}
+
+func TestParseDSNReadBound(t *testing.T) {
+	head := strings.TrimSuffix(report(oneRecipient), "--b--\r\n") + "--b\r\nContent-Type: message/rfc822\r\n\r\n"
+	tests := []struct {
+		name string
+		rest string
+		max  int
+		orig bool
+	}{
+		{"short header and a large body", "Message-ID: <m1@example.com>\r\n\r\n" + strings.Repeat("y", 2*MaxDSNBytes) + "\r\n--b--\r\n", 16 << 10, true},
+		{"a body with no header", strings.Repeat("y", 2*MaxDSNBytes) + "\r\n--b--\r\n", MaxOriginalHeaderBytes + 16<<10, false},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			cr := &countingReader{r: strings.NewReader(head + tt.rest)}
+			d, err := ParseDSN(cr)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if (d.OriginalHeader != nil) != tt.orig {
+				t.Fatalf("OriginalHeader = %v", d.OriginalHeader)
+			}
+			if read := cr.n - len(head); read > tt.max {
+				t.Fatalf("read %d bytes of the returned message, limit %d", read, tt.max)
+			}
+		})
+	}
+}
+
+func TestParseDSNReaderErrorInReturnedMessage(t *testing.T) {
+	boom := errors.New("disk on fire")
+	in := strings.TrimSuffix(report(oneRecipient), "--b--\r\n") + "--b\r\nContent-Type: message/rfc822\r\n\r\nMessage-ID: <m1@example.com>\r\n" + strings.Repeat("X-Pad: z\r\n", 2000)
+	d, err := ParseDSN(io.MultiReader(strings.NewReader(in), failingReader{boom}))
+	if !errors.Is(err, boom) || d != nil {
+		t.Fatalf("ParseDSN = %v, %v; want the reader's error and no result", d, err)
 	}
 }
 

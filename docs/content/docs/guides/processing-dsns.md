@@ -42,20 +42,44 @@ returns a separate result for each.
 
 ## Matching a DSN to your message
 
-The fields that link a DSN back to your message exist only if you asked for
-them when sending (RFC 3461):
+Two fields in the delivery-status part link a DSN back to your message, and
+they exist only if you asked for them when sending (RFC 3461):
 
-- `Original-Envelope-Id` carries the `ENVID` you set on MAIL FROM. It is the
-  most direct way to find the message.
+- `Original-Envelope-Id` carries the `ENVID` you set on MAIL FROM.
 - `Original-Recipient` carries the `ORCPT` you set on RCPT TO. Without it,
   only `Final-Recipient` is present, and after aliasing or forwarding it
   can differ from the address you sent to.
 
 Both are available in `DSN.OriginalEnvelopeID` and
-`Recipient.OriginalRecipient`.
+`Recipient.OriginalRecipient`. Many servers drop them, and Haraka puts the
+Message-ID of your message in `Original-Envelope-Id`, so two more sources
+are kept:
+
+- `DSN.Header` is the header of the notification itself. Its `To` field is
+  the address the notification was sent to, which is your envelope sender:
+  with VERP it identifies the message and the recipient. Postfix, Exim and
+  Haraka also set `References` to the Message-ID of your message, and Exim
+  and Gmail add `X-Failed-Recipients`.
+- `DSN.OriginalHeader` is the header of the returned message, from the
+  part that follows the delivery-status part (`message/rfc822`,
+  `text/rfc822-headers`, or the RFC 6533 `global` forms). It holds your
+  `Message-ID` and any header you added when sending.
+
+```go
+verp := dsn.Header.Get("To")
+msgID := dsn.OriginalHeader.Get("Message-ID") // "" when the report has no such part
+```
+
+`OriginalHeader` is nil when the report has no such part, when its header
+cannot be parsed, or when it is over 64 KiB (`MaxOriginalHeaderBytes`).
+The body of the returned message is not read. Header values are kept as
+sent: encoded words (RFC 2047) are not decoded, and control characters
+are not removed, so escape them before logging.
 
 ## What is kept
 
+- From the notification message: `Header`, and `OriginalHeader` when the
+  report returns the message or its header.
 - Per message: `ReportingMTA`, `DSNGateway`, `ReceivedFromMTA`,
   `OriginalEnvelopeID`, `ArrivalDate`, and every field in order in
   `Fields`.

@@ -47,6 +47,8 @@ An error from the `io.Reader` passed to `ParseDSN` is returned as is.
   text-marshals as `5.1.1`. `RegistryUpdated` names the IANA registry
   revision.
 - `DSN`, `Recipient`, `Address`, `MTA`, `Diagnostic`, `Field`, `Action`.
+  `DSN.Header` and `DSN.OriginalHeader` are `mail.Header` values: the
+  header of the notification and of the returned message.
 - `Stage`, `Failure`, `Category`, `Retry`, `Suppression`, `Source`,
   `ConflictKind`: string types. The value of each constant is also its
   JSON and `%v` form.

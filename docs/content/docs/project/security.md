@@ -12,8 +12,8 @@ In scope:
 
 - a panic, or memory or CPU use beyond the [documented
   limits](../../concepts/limits/), on any input;
-- reading past the delivery-status part of a DSN beyond buffer
-  read-ahead;
+- reading the returned message of a DSN past its header, or past
+  `MaxOriginalHeaderBytes` of it, beyond buffer read-ahead;
 - a network call, file access or log write by the package;
 - a `consider` result outside the documented conditions;
 - an error message that includes input content.

@@ -12,7 +12,8 @@ wraps `ErrTooLarge`, with no partial result.
 |---|---|---|
 | `MaxReplyBytes` | 64 KiB | one SMTP reply |
 | `MaxReplyLines` | 128 | lines in one SMTP reply; a DSN Diagnostic-Code with more lines keeps its text and has no parsed reply |
-| `MaxDSNBytes` | 4 MiB | bytes read from the DSN, up to the end of the delivery-status part |
+| `MaxDSNBytes` | 4 MiB | bytes read from the DSN, up to the end of the delivery-status part and of the returned-message header |
+| `MaxOriginalHeaderBytes` | 64 KiB | header of the returned message; a longer one is left out and is not an error |
 | `MaxMIMEDepth` | 8 | multipart nesting |
 | `MaxMIMEParts` | 64 | parts examined in one multipart entity |
 | `MaxRecipients` | 1000 | recipient groups in one DSN |
@@ -22,9 +23,10 @@ wraps `ErrTooLarge`, with no partial result.
 RFC 5321 section 4.5.3.1.5 limits a reply line to 512 octets. Real servers
 exceed it, so bounce accepts longer lines within `MaxReplyBytes`.
 
-`ParseDSN` stops reading after the delivery-status part. The original
-message that usually follows is read only as far as the internal buffers
-read ahead (a few KiB), and `message/rfc822` parts are never entered.
+`ParseDSN` reads the delivery-status part and then the header of the
+returned message, when the next part holds it. The body of that message is
+read only as far as the internal buffers read ahead (a few KiB), and a
+`message/rfc822` part is never searched for a report.
 
 ## Input that is rejected
 

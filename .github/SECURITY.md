@@ -23,10 +23,11 @@ bounce parses every reply and DSN as untrusted input. In scope:
 
 - a panic, or memory or CPU use beyond the documented limits
   (`MaxReplyBytes`, `MaxReplyLines`, `MaxDSNBytes`, `MaxMIMEDepth`,
-  `MaxMIMEParts`, `MaxRecipients`, `MaxFieldBytes`, `MaxFields`), on any
-  input;
-- reading past the delivery-status part of a DSN beyond the read-ahead of
-  the internal buffers, or buffering the original message it carries;
+  `MaxMIMEParts`, `MaxRecipients`, `MaxFieldBytes`, `MaxFields`,
+  `MaxOriginalHeaderBytes`), on any input;
+- reading the returned message of a DSN past its header, or past
+  `MaxOriginalHeaderBytes` of it, beyond the read-ahead of the internal
+  buffers, or buffering its body;
 - a network call, file access or log write made by the package;
 - a `SuppressionConsider` result outside the documented conditions;
 - an error message that includes content from the input.
