@@ -59,6 +59,9 @@ func TestStatusText(t *testing.T) {
 		t.Fatalf("Marshal = %s, %v", b, err)
 	}
 	var w wrap
+	if err := json.Unmarshal([]byte(`{"s":""}`), &w); err != nil || !w.S.IsZero() {
+		t.Fatalf("Unmarshal empty = %v, %v", w.S, err)
+	}
 	if err := json.Unmarshal([]byte(`{"s":"4.4.7"}`), &w); err != nil || w.S.String() != "4.4.7" {
 		t.Fatalf("Unmarshal = %v, %v", w.S, err)
 	}

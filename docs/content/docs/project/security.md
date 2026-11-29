@@ -9,7 +9,7 @@ Security tab and choose Report a vulnerability. Do not open a public issue.
 
 In scope: a panic or resource use beyond the [documented
 limits](../../concepts/limits/) on any input; reading past the
-delivery-status part of a DSN; any network call, file access or log write
+delivery-status part of a DSN beyond buffer read-ahead; any network call, file access or log write
 by the package; a `consider` result outside the documented conditions; an
 error message that includes input content.
 

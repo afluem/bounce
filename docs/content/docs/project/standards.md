@@ -28,7 +28,9 @@ Status checked on rfc-editor.org, datatracker.ietf.org and iana.org on
   apply it; bounce does not either.
 - A DSN without Reporting-MTA, required by RFC 3464 section 3, is accepted.
 - A multiline reply that the reporting MTA flattened into one
-  Diagnostic-Code line is read as one reply line.
+  Diagnostic-Code line is split back into lines at each later occurrence
+  of the same reply code, so differing enhanced codes are still a
+  conflict.
 
 ## Not implemented
 

@@ -76,4 +76,4 @@ Contradictions that were kept instead of resolved. Any conflict makes
 | `line_status_mismatch` | a multiline reply with 5.1.1 on one line and 5.7.1 on another |
 | `stage_category_mismatch` | 5.1.1 at MAIL FROM, before any recipient was given |
 | `action_status_mismatch` | Action delayed with Status 5.1.1 |
-| `status_diagnostic_mismatch` | Status 5.1.1 with a `452 4.2.2` Diagnostic-Code |
+| `status_diagnostic_mismatch` | Status 5.1.1 with a `452 4.2.2` or a `550 5.7.1` Diagnostic-Code |

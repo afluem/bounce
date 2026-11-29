@@ -8,6 +8,7 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -237,6 +238,16 @@ func TestParseDSNGenerated(t *testing.T) {
 		{"one recipient", report(oneRecipient), nil, 1},
 		{"recipient limit", report(many(MaxRecipients)), nil, MaxRecipients},
 		{"over recipient limit", report(many(MaxRecipients + 1)), ErrTooLarge, 0},
+		{"over recipient limit without per-message fields", report(strings.TrimPrefix(many(MaxRecipients+1), "Reporting-MTA: dns; mx.example.com\r\n\r\n")), ErrTooLarge, 0},
+		{"invalid field name", report(oneRecipient + "Bad Field: x\r\n"), ErrMalformedDSN, 0},
+		{"repeated action with another value", report(oneRecipient + "Action: delivered\r\n"), ErrMalformedDSN, 0},
+		{"repeated status with another value", report(oneRecipient + "Status: 5.7.1\r\n"), ErrMalformedDSN, 0},
+		{"repeated action with the same value", report(oneRecipient + "action: FAILED\r\n"), nil, 1},
+		{"field limit", report(oneRecipient + strings.Repeat("X-A: b\r\n", MaxFields)), ErrTooLarge, 0},
+		{"exactly MaxDSNBytes", "Content-Type: message/delivery-status\r\n\r\n" + oneRecipient + strings.Repeat("\r\n", (MaxDSNBytes-len("Content-Type: message/delivery-status\r\n\r\n"+oneRecipient))/2), nil, 1},
+		{"one byte over MaxDSNBytes", "Content-Type: message/delivery-status\r\n\r\n" + oneRecipient + strings.Repeat("\r\n", (MaxDSNBytes-len("Content-Type: message/delivery-status\r\n\r\n"+oneRecipient))/2) + "\n", ErrTooLarge, 0},
+		{"secret transfer encoding", strings.Replace(report(oneRecipient), "Content-Type: message/delivery-status\r\n", "Content-Type: message/delivery-status\r\nContent-Transfer-Encoding: secret-bob@example.com\r\n", 1), ErrMalformedDSN, 0},
+		{"secret report-type", strings.Replace(report(oneRecipient), "report-type=delivery-status", `report-type="secret alice@example.com"`, 1), ErrNotDSN, 0},
 		{"nesting within limit", nest(MaxMIMEDepth - 2), nil, 1},
 		{"nesting over limit", nest(MaxMIMEDepth + 1), ErrTooLarge, 0},
 		{"parts within limit", parts(MaxMIMEParts - 1), nil, 1},
@@ -272,7 +283,7 @@ func TestParseDSNGenerated(t *testing.T) {
 				if d != nil {
 					t.Fatal("partial result returned with an error")
 				}
-				if strings.Contains(err.Error(), "example.") {
+				if strings.Contains(err.Error(), "example.") || strings.Contains(err.Error(), "secret") {
 					t.Fatalf("error exposes content: %v", err)
 				}
 				return
@@ -315,7 +326,10 @@ func TestRecipientClassifyDeterministic(t *testing.T) {
 
 func TestDSNSuppressionConsiderOnlyWithAddressEvidence(t *testing.T) {
 	actions := []Action{ActionFailed, ActionDelayed, ActionDelivered, ActionRelayed, ActionExpanded, "unknown-action"}
-	replies := []*Reply{nil, {Code: 550, Lines: []string{""}}, {Code: 452, Lines: []string{""}}, {Code: 556, Lines: []string{""}}}
+	replies := []*Reply{nil, {Code: 550, Lines: []string{""}}, {Code: 452, Lines: []string{""}}, {Code: 556, Lines: []string{""}},
+		{Code: 550, Status: mustStatus(t, "5.7.1"), Lines: []string{""}}, {Code: 550, Status: mustStatus(t, "5.1.1"), Lines: []string{""}},
+		{Code: 452, Status: mustStatus(t, "4.2.2"), Lines: []string{""}}, {Code: 550, Status: mustStatus(t, "5.1.1"), Lines: []string{"", "5.7.1 blocked"}}}
+	addressRules := map[string]bool{"x.1.recipient": true, "x.1.null-mx": true, "556.domain": true}
 	for _, a := range actions {
 		for subject := range 8 {
 			for detail := range 31 {
@@ -329,7 +343,8 @@ func TestDSNSuppressionConsiderOnlyWithAddressEvidence(t *testing.T) {
 						if res.Suppression != SuppressionConsider {
 							continue
 						}
-						if a != ActionFailed || res.Failure != FailurePermanent || len(res.Conflicts) > 0 {
+						if a != ActionFailed || res.Failure != FailurePermanent || len(res.Conflicts) > 0 ||
+							!slices.ContainsFunc(res.Basis, func(e Evidence) bool { return addressRules[e.Rule] }) {
 							t.Fatalf("consider for %s %s %+v: %+v", a, st, rp, res)
 						}
 					}
@@ -383,9 +398,73 @@ func FuzzParseDSN(f *testing.F) {
 		}
 		for _, r := range d.Recipients {
 			res := r.Classify()
-			if res.Suppression == SuppressionConsider && (r.Action != ActionFailed || res.Failure != FailurePermanent || len(res.Conflicts) > 0) {
+			if res.Suppression == SuppressionConsider && (r.Action != ActionFailed || res.Failure != FailurePermanent || len(res.Conflicts) > 0 ||
+				(res.Category != CategoryRecipientUnknown && res.Category != CategoryDomainUnknown)) {
 				t.Fatalf("consider without a clean permanent failure: %+v", res)
 			}
 		}
 	})
+}
+
+func TestParseDSNFieldForms(t *testing.T) {
+	d, err := ParseDSN(strings.NewReader(report("Reporting-MTA: mx.example.com\r\nArrival-Date: not a date\r\n\r\n" +
+		"Final-Recipient: a@example.net\r\nAction: Failed (gave up)\r\nStatus: 5.1.1 (user unknown)\r\nDiagnostic-Code: smtp; mailbox unavailable\r\n")))
+	if err != nil {
+		t.Fatal(err)
+	}
+	r := d.Recipients[0]
+	if d.ReportingMTA != (MTA{Name: "mx.example.com"}) || !d.ArrivalDate.IsZero() {
+		t.Errorf("per-message = %+v %v", d.ReportingMTA, d.ArrivalDate)
+	}
+	if r.FinalRecipient != (Address{Address: "a@example.net"}) || r.Action != ActionFailed || r.Status.String() != "5.1.1" {
+		t.Errorf("recipient = %+v", r)
+	}
+	if r.Diagnostic.Type != "smtp" || r.Diagnostic.Reply != nil || r.Diagnostic.Text != "mailbox unavailable" {
+		t.Errorf("diagnostic = %+v", r.Diagnostic)
+	}
+}
+
+func TestDSNConflictsWithDiagnostic(t *testing.T) {
+	tests := []struct {
+		name     string
+		group    string
+		conflict ConflictKind
+		category Category
+	}{
+		{"status vs diagnostic enhanced code", "Status: 5.1.1\r\nDiagnostic-Code: smtp; 550 5.7.1 Blocked by policy\r\n", ConflictStatusDiagnosticMismatch, CategoryRecipientUnknown},
+		{"less specific status in another subject", "Status: 5.1.0\r\nDiagnostic-Code: smtp; 550 5.7.1 Blocked by policy\r\n", ConflictStatusDiagnosticMismatch, CategoryUnknown},
+		{"flattened lines with different codes", "Status: 5.1.1\r\nDiagnostic-Code: smtp; 550-5.1.1 x 550 5.7.1 blocked\r\n", ConflictLineStatusMismatch, CategoryRecipientUnknown},
+		{"status comment before the code", "Status: (see below) 5.1.1\r\n", "", CategoryRecipientUnknown},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			d, err := ParseDSN(strings.NewReader(report("Final-Recipient: rfc822; a@example.net\r\nAction: failed\r\n" + tt.group)))
+			if err != nil {
+				t.Fatal(err)
+			}
+			res := d.Recipients[0].Classify()
+			var kinds []ConflictKind
+			for _, c := range res.Conflicts {
+				kinds = append(kinds, c.Kind)
+			}
+			if tt.conflict == "" {
+				if len(kinds) != 0 || res.Suppression != SuppressionConsider {
+					t.Fatalf("got %v %s", kinds, res)
+				}
+			} else if !slices.Contains(kinds, tt.conflict) || res.Suppression == SuppressionConsider {
+				t.Fatalf("got %v %s, want conflict %s and no consider", kinds, res, tt.conflict)
+			}
+			if res.Category != tt.category {
+				t.Fatalf("category %s, want %s", res.Category, tt.category)
+			}
+		})
+	}
+}
+
+func TestDiagnosticReplyFlattened(t *testing.T) {
+	r := diagnosticReply("550-5.1.1 The email account that you tried to reach does not exist. Please try 550-5.1.1 double-checking. 550 5.1.1 https://support.google.com/mail/?p=NoSuchUser gsmtp")
+	want := []string{"The email account that you tried to reach does not exist. Please try", "double-checking.", "https://support.google.com/mail/?p=NoSuchUser gsmtp"}
+	if r == nil || r.Code != 550 || r.Status.String() != "5.1.1" || !reflect.DeepEqual(r.Lines, want) {
+		t.Fatalf("diagnosticReply = %+v", r)
+	}
 }

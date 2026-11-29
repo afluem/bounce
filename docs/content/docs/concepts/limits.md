@@ -16,9 +16,11 @@ wrapping `ErrTooLarge` and no partial result.
 | `MaxMIMEParts` | 64 | parts examined in one multipart entity |
 | `MaxRecipients` | 1000 | recipient groups in one DSN |
 | `MaxFieldBytes` | 64 KiB | one unfolded DSN field |
+| `MaxFields` | 10000 | fields in one delivery-status part, across all groups |
 
-`ParseDSN` stops reading once it has the delivery-status part, so the
-original message that a DSN usually carries after it is never read or
+`ParseDSN` stops reading once it has the delivery-status part. The
+original message that a DSN usually carries after it is read no further
+than the read-ahead of the internal buffers (a few KiB) and is never
 buffered. `message/rfc822` parts are never entered.
 
 ## Rejected input
@@ -28,12 +30,17 @@ buffered. `message/rfc822` parts are never entered.
 - Reply lines whose codes differ, or whose continuation markers are
   inconsistent (RFC 5321 section 4.2).
 - Delivery-status lines that are neither a field nor a continuation.
+- A recipient group that repeats Final-Recipient, Action or Status with a
+  different value.
 
 ## What results contain
 
 Results keep what the server sent: addresses, host names, IP addresses and
 URLs from the diagnostic text. Error messages name the line or part, never
 its content.
+
+A `Stage` value that is not one of the constants is recorded in `Basis`
+with the rule `unrecognized` and never allows `consider`.
 
 ## The caller's responsibility
 

@@ -61,11 +61,13 @@ Diagnostic-Code: smtp; 550 5.2.1 The email account that you tried to reach is in
 permanent mailbox_disabled from DSN diagnostic 5.2.1; retry no; suppression unknown
 ```
 
-A Status and a Diagnostic-Code in different classes are a
-`status_diagnostic_mismatch` conflict; the Status decides `Failure`.
+A Status and a Diagnostic-Code that disagree, in class or in an enhanced
+code that is not just more specific, are a `status_diagnostic_mismatch`
+conflict; the Status decides `Failure`.
 
 ## Required fields
 
-A recipient group without Final-Recipient or Action makes the DSN
+A recipient group without Final-Recipient or Action, or one that repeats
+Final-Recipient, Action or Status with a different value, makes the DSN
 malformed. A missing Reporting-MTA is accepted, because it does not change
 any recipient's outcome.

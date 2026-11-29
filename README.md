@@ -74,8 +74,9 @@ for _, rcpt := range dsn.Recipients {
 `ParseDSN` finds the `message/delivery-status` part (or the RFC 6533
 `message/global-delivery-status` part) inside a `multipart/report`, also
 when the report is nested, and stops reading there: the original message
-that follows is never read. It reads at most 4 MiB, 8 MIME levels, 64
-parts per level and 1000 recipients (`MaxDSNBytes` and the other `Max`
+that follows is read no further than a few KiB of buffer read-ahead and is
+never buffered. It reads at most 4 MiB, 8 MIME levels, 64 parts per level,
+1000 recipients and 10000 fields (`MaxDSNBytes` and the other `Max`
 constants).
 
 ## What the results mean

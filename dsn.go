@@ -19,8 +19,9 @@ import (
 // ErrTooLarge and no partial result.
 const (
 	// MaxDSNBytes bounds the bytes read from the reader. Reading stops after
-	// the delivery-status part, so an original message that follows it is
-	// never read.
+	// the delivery-status part; an original message that follows it is read
+	// at most as far as the read-ahead of the internal buffers (a few KiB)
+	// and is never buffered as a whole.
 	MaxDSNBytes = 4 << 20
 	// MaxMIMEDepth bounds multipart nesting.
 	MaxMIMEDepth = 8
@@ -30,6 +31,9 @@ const (
 	MaxRecipients = 1000
 	// MaxFieldBytes bounds one unfolded DSN field.
 	MaxFieldBytes = 64 << 10
+	// MaxFields bounds the fields in one delivery-status part, across all
+	// groups.
+	MaxFields = 10000
 )
 
 var (
@@ -86,8 +90,8 @@ type Diagnostic struct {
 	Text string `json:"text,omitempty"`
 	// Reply is the SMTP reply in Text when Type is "smtp" and Text starts
 	// with a valid reply code; nil otherwise. A multiline reply that the
-	// reporting MTA flattened into one line keeps the later lines' codes
-	// in its text.
+	// reporting MTA flattened into one line is split back into lines at
+	// each later occurrence of the same reply code.
 	Reply *Reply `json:"reply,omitempty"`
 }
 
@@ -167,8 +171,12 @@ func ParseDSN(r io.Reader) (*DSN, error) {
 		if w.declared {
 			return nil, fmt.Errorf("%w: multipart/report declares delivery-status but has no delivery-status part", ErrMalformedDSN)
 		}
-		if w.otherReport != "" {
-			return nil, fmt.Errorf("%w: report-type is %q", ErrNotDSN, w.otherReport)
+		switch w.otherReport {
+		case "":
+		case "disposition-notification", "feedback-report":
+			return nil, fmt.Errorf("%w: report-type is %s", ErrNotDSN, w.otherReport)
+		default:
+			return nil, fmt.Errorf("%w: multipart/report of another report-type", ErrNotDSN)
 		}
 		return nil, fmt.Errorf("%w: no message/delivery-status part", ErrNotDSN)
 	}
@@ -186,8 +194,16 @@ var errLimit = errors.New("limit")
 
 func (l *limitReader) Read(p []byte) (int, error) {
 	if l.left <= 0 {
-		l.exceeded = true
-		return 0, errLimit
+		var one [1]byte
+		n, err := l.r.Read(one[:])
+		if n > 0 {
+			l.exceeded = true
+			return 0, errLimit
+		}
+		if err != nil && err != io.EOF {
+			l.err = err
+		}
+		return 0, err
 	}
 	if int64(len(p)) > l.left {
 		p = p[:l.left]
@@ -279,7 +295,7 @@ func (w *walker) decode(h textproto.MIMEHeader, body io.Reader) ([]byte, error) 
 	case "base64":
 		body = base64.NewDecoder(base64.StdEncoding, body)
 	default:
-		return nil, fmt.Errorf("%w: unsupported Content-Transfer-Encoding %q on the delivery-status part", ErrMalformedDSN, cte)
+		return nil, fmt.Errorf("%w: unsupported Content-Transfer-Encoding on the delivery-status part", ErrMalformedDSN)
 	}
 	data, err := io.ReadAll(body)
 	if err != nil {
@@ -356,9 +372,10 @@ func readGroups(s string) ([][]rawField, error) {
 		}
 		cur, folds = nil, nil
 	}
-	size := 0
-	for n, line := range strings.Split(s, "\n") {
-		line = strings.TrimSuffix(line, "\r")
+	size, fields, n := 0, 0, -1
+	for line := range strings.Lines(s) {
+		n++
+		line = strings.TrimSuffix(strings.TrimSuffix(line, "\n"), "\r")
 		for j := 0; j < len(line); j++ {
 			if c := line[j]; (c < 0x20 && c != '\t') || c == 0x7f {
 				return nil, fmt.Errorf("%w: line %d of the delivery-status part contains control character 0x%02x", ErrMalformedDSN, n+1, c)
@@ -387,6 +404,10 @@ func readGroups(s string) ([][]rawField, error) {
 		size = len(line)
 		if size > MaxFieldBytes {
 			return nil, fmt.Errorf("%w: field at line %d is over %d bytes", ErrTooLarge, n+1, MaxFieldBytes)
+		}
+		fields++
+		if fields > MaxFields {
+			return nil, fmt.Errorf("%w: more than %d fields in the delivery-status part", ErrTooLarge, MaxFields)
 		}
 		cur = append(cur, rawField{name: line[:colon]})
 		folds = append(folds, []string{line[colon+1:]})
@@ -422,9 +443,17 @@ func hasField(g []rawField, name string) bool {
 func parseRecipient(g []rawField) (Recipient, error) {
 	r := Recipient{Fields: make([]Field, 0, len(g))}
 	var haveFinal, haveAction, haveStatus, haveDiag bool
+	first := map[string]string{}
 	for _, f := range g {
 		r.Fields = append(r.Fields, Field{Name: f.name, Value: f.value})
 		name := strings.ToLower(f.name)
+		switch name {
+		case "final-recipient", "action", "status":
+			if prev, ok := first[name]; ok && !strings.EqualFold(prev, f.value) {
+				return Recipient{}, fmt.Errorf("repeats %s with a different value", f.name)
+			}
+			first[name] = f.value
+		}
 		switch {
 		case name == "final-recipient" && !haveFinal:
 			haveFinal = true
@@ -477,6 +506,17 @@ func parseMTA(v string) MTA {
 }
 
 func firstToken(v string) string {
+	for {
+		v = strings.TrimLeft(v, " \t")
+		if !strings.HasPrefix(v, "(") {
+			break
+		}
+		end := strings.IndexByte(v, ')')
+		if end < 0 {
+			return ""
+		}
+		v = v[end+1:]
+	}
 	if i := strings.IndexAny(v, " \t("); i >= 0 {
 		return v[:i]
 	}
@@ -508,9 +548,35 @@ func diagnosticReply(text string) *Reply {
 		return nil
 	}
 	code := int(text[0]-'0')*100 + int(text[1]-'0')*10 + int(text[2]-'0')
-	st, rest, ok := splitStatus(text[4:])
-	if !ok {
-		rest = text[4:]
+	r := &Reply{Code: code}
+	for i, seg := range splitFlattened(text[4:], text[:3]) {
+		st, rest, ok := splitStatus(seg)
+		if i == 0 && ok {
+			r.Status = st
+		}
+		if ok && st == r.Status {
+			seg = rest
+		}
+		r.Lines = append(r.Lines, seg)
 	}
-	return &Reply{Code: code, Status: st, Lines: []string{rest}}
+	return r
+}
+
+// splitFlattened splits the text of a multiline reply that was joined into
+// one line at each later " <code>-" or " <code> " marker.
+func splitFlattened(text, code string) []string {
+	var out []string
+	for {
+		i := -1
+		for _, sep := range []string{" " + code + "-", " " + code + " "} {
+			if j := strings.Index(text, sep); j >= 0 && (i < 0 || j < i) {
+				i = j
+			}
+		}
+		if i < 0 {
+			return append(out, text)
+		}
+		out = append(out, text[:i])
+		text = text[i+len(code)+2:]
+	}
 }

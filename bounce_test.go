@@ -80,6 +80,8 @@ var classifyCases = []classifyCase{
 		FailurePermanent, CategoryPolicy, RetryNo, SuppressionNo, nil},
 	{"MS 5.7.606 unregistered", srcExchange + "; text synthetic", "550 5.7.606 Access denied, banned sending IP [203.0.113.7]", "",
 		FailurePermanent, CategoryUnknown, RetryNo, SuppressionUnknown, nil},
+	{"unregistered detail under a whole-subject rule", srcSynthetic, "554 5.6.99 Content rejected", "",
+		FailurePermanent, CategoryUnknown, RetryNo, SuppressionUnknown, nil},
 	{"no enhanced code", srcSynthetic, "550 Requested action not taken: mailbox unavailable", "",
 		FailurePermanent, CategoryUnknown, RetryNo, SuppressionUnknown, nil},
 	{"no enhanced code text says unknown user", srcSynthetic, "550 User unknown", "",
@@ -148,7 +150,7 @@ func TestClassifyReply(t *testing.T) {
 }
 
 func TestSuppressionConsiderOnlyWithAddressEvidence(t *testing.T) {
-	stages := []Stage{StageUnknown, StageConnect, StageHELO, StageMAIL, StageRCPT, StageDATA, StageMessage}
+	stages := []Stage{StageUnknown, StageConnect, StageHELO, StageMAIL, StageRCPT, StageDATA, StageMessage, Stage("RCPT"), Stage("DATA"), Stage("bogus")}
 	for _, code := range []int{250, 354, 421, 450, 451, 452, 550, 552, 553, 554, 556} {
 		for _, stage := range stages {
 			res := ClassifyReply(Reply{Code: code, Lines: []string{""}}, stage)
@@ -219,6 +221,26 @@ func TestClassify(t *testing.T) {
 	}
 	if _, err := Classify("hello"); err == nil {
 		t.Fatal("Classify accepted a non-reply")
+	}
+}
+
+func TestResultString(t *testing.T) {
+	tests := []struct {
+		res  Result
+		want string
+	}{
+		{Recipient{FinalRecipient: Address{Address: "a@example.net"}, Action: ActionDelivered}.Classify(), "none (action delivered)"},
+		{Result{Failure: FailureNone}, "none"},
+		{Recipient{FinalRecipient: Address{Address: "a@example.net"}, Action: ActionFailed}.Classify(), "unknown unknown; retry unknown; suppression unknown"},
+		{Recipient{FinalRecipient: Address{Address: "a@example.net"}, Action: ActionFailed, Status: mustStatus(t, "5.0.0"),
+			Diagnostic: Diagnostic{Reply: &Reply{Code: 550, Status: mustStatus(t, "5.2.1"), Lines: []string{""}}}}.Classify(),
+			"permanent mailbox_disabled from DSN diagnostic 5.2.1; retry no; suppression unknown"},
+		{ClassifyReply(Reply{Code: 556, Lines: []string{""}}, StageUnknown), "permanent domain_unknown from reply code 556; retry no; suppression consider"},
+	}
+	for _, tt := range tests {
+		if got := tt.res.String(); got != tt.want {
+			t.Errorf("String() = %q, want %q", got, tt.want)
+		}
 	}
 }
 

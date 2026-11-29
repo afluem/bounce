@@ -43,6 +43,9 @@ if res.Suppression == bounce.SuppressionConsider {
 | `StageMessage` | the reply after the final dot or BDAT LAST |
 | `StageUnknown` | you do not know; nothing is assumed |
 
+Any other value is recorded in `Basis` with the rule `unrecognized` and
+never allows `consider`.
+
 A reply at connect, HELO or MAIL cannot be about a recipient, so its
 `Suppression` is `no`. A recipient-level code after DATA applies to every
 recipient of the transaction and gives a `stage_category_mismatch`

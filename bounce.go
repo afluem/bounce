@@ -41,7 +41,9 @@ import (
 )
 
 // Stage is the SMTP command a reply answered. The zero value, StageUnknown,
-// means the caller did not say; the package never infers a stage.
+// means the caller did not say; the package never infers a stage. A value
+// that is not one of the constants is recorded in Basis with the rule
+// "unrecognized" and never allows SuppressionConsider.
 type Stage string
 
 // Stages of an SMTP transaction.
@@ -158,8 +160,10 @@ const (
 	// ConflictActionStatusMismatch: a DSN Action and Status disagree, such
 	// as Action delayed with a 5.x.x Status.
 	ConflictActionStatusMismatch ConflictKind = "action_status_mismatch"
-	// ConflictStatusDiagnosticMismatch: the class of a DSN Status differs
-	// from the reply code in its Diagnostic-Code.
+	// ConflictStatusDiagnosticMismatch: a DSN Status differs from its
+	// Diagnostic-Code: in class from the reply code, or in subject or detail
+	// from the enhanced code when the Status is not the less specific of the
+	// two (such as 5.0.0).
 	ConflictStatusDiagnosticMismatch ConflictKind = "status_diagnostic_mismatch"
 )
 
@@ -312,6 +316,12 @@ func classify(in input) Result {
 		}
 	case StageRCPT:
 		res.Basis = append(res.Basis, Evidence{Source: SourceStage, Value: string(in.stage), Rule: "recipient-evaluated"})
+	case StageUnknown:
+	default:
+		res.Basis = append(res.Basis, Evidence{Source: SourceStage, Value: string(in.stage), Rule: "unrecognized"})
+		if contribution == SuppressionConsider {
+			contribution = SuppressionUnknown
+		}
 	}
 
 	switch {
@@ -388,6 +398,12 @@ func dsnFailure(in input, res *Result) Failure {
 			Detail: fmt.Sprintf("Status %s has class %d, Diagnostic-Code reply code %d has class %d", in.status, class, in.reply.Code, in.reply.Code/100),
 		})
 	}
+	if diag := in.reply.statusOrZero(); class != 0 && !diag.IsZero() && diag.Class() == class && diag != in.status && !lessSpecific(in.status, diag) {
+		res.Conflicts = append(res.Conflicts, Conflict{
+			Kind:   ConflictStatusDiagnosticMismatch,
+			Detail: fmt.Sprintf("Status %s differs from the Diagnostic-Code enhanced code %s", in.status, diag),
+		})
+	}
 	mismatch := func(want string) {
 		res.Conflicts = append(res.Conflicts, Conflict{
 			Kind:   ConflictActionStatusMismatch,
@@ -431,10 +447,14 @@ func effectiveDSNStatus(in input) (Status, Source) {
 	if diag.IsZero() || (!st.IsZero() && diag.Class() != st.Class()) {
 		return st, SourceDSNStatus
 	}
-	if st.IsZero() || st.Subject() == 0 || (st.Detail() == 0 && diag.Subject() == st.Subject()) {
+	if st.IsZero() || lessSpecific(st, diag) {
 		return diag, SourceDSNDiagnostic
 	}
 	return st, SourceDSNStatus
+}
+
+func lessSpecific(st, diag Status) bool {
+	return st.Subject() == 0 || (st.Detail() == 0 && diag.Subject() == st.Subject())
 }
 
 func isCategoryRule(id string) bool {
