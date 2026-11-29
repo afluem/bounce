@@ -10,13 +10,20 @@ It reports the gap instead of filling it with a guess.
 ## Category unknown
 
 The reply has no enhanced code, an undefined one (X.0.0, X.5.0), or one
-that is not in the IANA registry, such as Microsoft's 5.7.606 or Gmail's
-4.7.40. The reply code still decides `Failure`:
+whose detail is not in the IANA registry under a subject that has no
+general category (0, 1, 2 and 5), such as 5.1.99. The reply code still
+decides `Failure`:
 
 ```
 550 Requested action not taken
   permanent unknown; retry no; suppression unknown
 ```
+
+An unregistered detail under subjects 3, 4, 6 and 7 is classified by its
+subject, as RFC 3463 section 2 asks: Microsoft's 5.7.606 and Gmail's 4.7.40
+are `policy`, with the rule `subject-only` in `Basis` and `Suppression`
+`unknown`. The category is the general one for the subject; the provider's
+documentation says what the detail means.
 
 bounce does not read diagnostic text yet, so `550 User unknown` is also
 `unknown`. If your traffic depends on replies like that, a narrow rule of

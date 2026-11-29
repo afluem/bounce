@@ -40,7 +40,8 @@ if res.Suppression == bounce.SuppressionConsider {
 | `StageMAIL` | MAIL FROM |
 | `StageRCPT` | RCPT TO |
 | `StageDATA` | the DATA command itself (354 or an error) |
-| `StageMessage` | end of data (the final dot) or BDAT LAST |
+| `StageMessage` | end of data (the final dot) or BDAT LAST, in SMTP |
+| `StageLMTPRecipient` | LMTP only: one of the per-recipient replies after end of data |
 | `StageUnknown` | not known; nothing is assumed |
 
 A value outside these constants is recorded in `Basis` with the rule
@@ -55,10 +56,13 @@ recipient; the transaction can continue with the others.
 The reply after end of data covers every recipient the server accepted
 (RFC 5321 section 4.1.1.4). A recipient-level code there, such as 5.1.1,
 cannot be tied to one address, so it produces a `stage_category_mismatch`
-conflict and `Suppression` `unknown`. LMTP (RFC 2033) is different: it
-returns one reply per recipient after end of data. bounce has no LMTP
-stage, so those replies carry the same conflict when classified with
-`StageMessage`.
+conflict and `Suppression` `unknown`.
+
+LMTP (RFC 2033 section 4.2) is different: after end of data it returns one
+reply for each recipient it accepted, in the order of the RCPT commands.
+Pair each reply with its recipient and classify it with
+`StageLMTPRecipient`, which counts as recipient evidence in the same way
+as `StageRCPT`.
 
 With PIPELINING (RFC 2920), replies arrive in the order the commands were
 sent. Match each reply to its command before choosing the stage.

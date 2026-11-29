@@ -54,7 +54,9 @@ Instructions for coding agents working on this repository.
   source, a positive and a negative fixture, and may never change
   `Failure` or produce `SuppressionConsider`.
 - `SuppressionConsider` only for permanent, conflict-free addressing codes
-  at an unknown or RCPT stage or in a DSN recipient with Action failed;
+  at an unknown, RCPT or LMTP per-recipient stage or in a DSN recipient
+  with Action failed; never from the subject-only fallback for a detail
+  that is not in the IANA registry;
   `TestSuppressionConsiderOnlyWithAddressEvidence` and
   `TestDSNSuppressionConsiderOnlyWithAddressEvidence` enforce it.
 - A new or changed category or rule updates `categoryDocs` in

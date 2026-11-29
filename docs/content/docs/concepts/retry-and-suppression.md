@@ -40,8 +40,9 @@ reports it; your policy acts on it.
 - a permanent failure with no conflict;
 - a code saying the mailbox or the domain does not exist: X.1.1, X.1.3,
   X.1.6, X.1.10, or reply code 556 without a usable enhanced code;
-- a point where the recipient was evaluated: RCPT TO, an unknown stage, or
-  a DSN recipient with Action failed.
+- a point where the recipient was evaluated: RCPT TO, an LMTP
+  per-recipient reply, an unknown stage, or a DSN recipient with Action
+  failed.
 
 `no` means the codes point somewhere other than the address: policy,
 reputation, content, size, rate, sender authentication or a full mailbox.

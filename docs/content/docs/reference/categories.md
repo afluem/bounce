@@ -8,7 +8,7 @@ description: Each category, the codes that produce it, what it contributes to su
 
 A category is the likely cause of a failure. bounce derives it from the subject and detail of the enhanced status code (RFC 3463) with the tables below or, when no usable enhanced code is present, from the reply codes listed for a category. The class digit does not affect the category; it decides `Failure`.
 
-A code is matched only when it appears in the IANA registry revision of 2024-12-06. The suppression column shows what a rule contributes; `consider` also needs a permanent failure with no conflict, at RCPT TO, at an unknown stage, or in a DSN recipient with Action failed.
+A rule matches only a code that appears in the IANA registry revision of 2024-12-06. A detail that is not in the registry, such as Microsoft's 5.7.606, takes the category of its subject's X.Y.0 code when that code has a rule (subjects 3, 4, 6 and 7), because RFC 3463 section 2 asks clients to report the subject when they do not recognize the detail; the tables list it as `subject-only`. The suppression column shows what a rule contributes; `consider` also needs a permanent failure with no conflict, at RCPT TO, in an LMTP per-recipient reply, at an unknown stage, or in a DSN recipient with Action failed.
 
 ## `recipient_unknown`
 
@@ -72,6 +72,7 @@ The receiving side could not route the message: a directory lookup failed (X.4.3
 |---|---|---|
 | `x.2.list` | X.2.4 | `unknown` |
 | `x.4.routing` | X.4.0, X.4.3, X.4.4, X.4.6 | `unknown` |
+| `subject-only` | X.4.z with a detail that is not in the registry | `unknown` |
 
 Next step: Check the recipient domain's MX records and, for a loop, the relay configuration on both sides. Suppression stays `unknown`.
 
@@ -92,6 +93,7 @@ A condition on the receiving system: unspecified (X.3.0), storage full (X.3.1), 
 | Rule | Codes | Suppression |
 |---|---|---|
 | `x.3.server` | X.3.0, X.3.1, X.3.2, X.3.5 | `no` |
+| `subject-only` | X.3.z with a detail that is not in the registry | `unknown` |
 | `x.4.connection` | X.4.1, X.4.2 | `unknown` |
 | `521.host` | reply code 521 without a usable enhanced code | `unknown` |
 
@@ -115,6 +117,7 @@ The content or media type was rejected or could not be converted (X.6.x, X.3.3),
 |---|---|---|
 | `x.3.features` | X.3.3 | `no` |
 | `x.6.content` | X.6.* | `no` |
+| `subject-only` | X.6.z with a detail that is not in the registry | `unknown` |
 
 Next step: Change the message or the route; the recipient address is not involved.
 
@@ -125,6 +128,7 @@ The receiving side refused delivery by policy (X.7.0, X.7.1, X.7.2, X.7.15, X.7.
 | Rule | Codes | Suppression |
 |---|---|---|
 | `x.7.policy` | X.7.0, X.7.1, X.7.2, X.7.15, X.7.19 | `no` |
+| `subject-only` | X.7.z with a detail that is not in the registry | `unknown` |
 | `x.7.owner-changed` | X.7.17, X.7.18 | `unknown` |
 
 Next step: Read the diagnostic text and the receiving provider's documentation, and check whether the sending IP or domain is listed. The code alone does not say which policy applied. X.7.17 and X.7.18 (RFC 7293) say the mailbox or its domain changed owner after the date the sender gave, which is about the recipient, so their suppression is `unknown`.
@@ -174,6 +178,6 @@ Next step: Slow down, split large recipient lists across transactions, and retry
 
 ## `unknown`
 
-The codes do not support a specific cause: there is no enhanced code, it is undefined (X.0.0, X.5.0, or X.Y.0 where the subject alone says too little), or it is not in the IANA registry.
+The codes do not support a specific cause: there is no enhanced code, it is undefined (X.0.0, X.5.0, or X.Y.0 where the subject alone says too little), or its detail is not in the IANA registry and its subject (0, 1, 2, 5, or one the registry does not define) has no general category.
 
 Next step: The reply code still decides whether the failure is temporary or permanent. Keep the diagnostic text for review.

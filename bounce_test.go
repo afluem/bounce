@@ -13,6 +13,7 @@ const (
 	srcExchange  = "https://learn.microsoft.com/en-us/exchange/mail-flow-best-practices/non-delivery-reports-in-exchange-online/non-delivery-reports-in-exchange-online (retrieved 2026-11-29)"
 	srcExchange3 = "https://learn.microsoft.com/en-us/troubleshoot/exchange/email-delivery/ndr/fix-error-code-550-4-4-7-in-exchange-online (retrieved 2026-11-29)"
 	srcRRVS      = "https://www.rfc-editor.org/rfc/rfc7293#section-12.2 (retrieved 2026-11-29)"
+	srcLMTP      = "https://www.rfc-editor.org/rfc/rfc2033#section-4.2 (retrieved 2026-11-29)"
 	srcSynthetic = "synthetic"
 )
 
@@ -57,10 +58,10 @@ var classifyCases = []classifyCase{
 		FailureTemporary, CategoryRateLimited, RetryYes, SuppressionNo, nil},
 	{"GM-17", srcGmail, "421 4.7.27 Your email has been rate limited because SPF authentication didn't pass for this message.", "",
 		FailureTemporary, CategorySenderAuthentication, RetryYes, SuppressionNo, nil},
-	{"GM-24 unregistered", srcGmail, "421 4.7.40 Your email has been rate limited because the sending domain doesn't have a DMARC record.", "",
-		FailureTemporary, CategoryUnknown, RetryYes, SuppressionUnknown, nil},
+	{"GM-24 unregistered detail by subject", srcGmail, "421 4.7.40 Your email has been rate limited because the sending domain doesn't have a DMARC record.", "",
+		FailureTemporary, CategoryPolicy, RetryYes, SuppressionUnknown, nil},
 	{"GM-26 class mismatch", srcGmail, "421 5.7.32 Your email was blocked because the From: header (RFC5322) in this message isn't aligned with either the authenticated SPF or DKIM organizational domain.", "",
-		FailureTemporary, CategoryUnknown, RetryUnknown, SuppressionUnknown, []ConflictKind{ConflictClassMismatch}},
+		FailureTemporary, CategoryPolicy, RetryUnknown, SuppressionUnknown, []ConflictKind{ConflictClassMismatch}},
 	{"GM-05", srcGmail, "421 4.3.0 Temporary System Problem. Try again later. For more information, go to About SMTP error messages.", "",
 		FailureTemporary, CategoryServer, RetryYes, SuppressionNo, nil},
 	{"GM-07", srcGmail, "452 4.5.3 Your message has too many recipients.", StageRCPT,
@@ -79,10 +80,32 @@ var classifyCases = []classifyCase{
 		FailurePermanent, CategoryUnknown, RetryNo, SuppressionUnknown, nil},
 	{"MS-18", srcExchange + "; basic code 550 synthetic", "550 5.7.1 Delivery not authorized", "",
 		FailurePermanent, CategoryPolicy, RetryNo, SuppressionNo, nil},
-	{"MS 5.7.606 unregistered", srcExchange + "; text synthetic", "550 5.7.606 Access denied, banned sending IP [203.0.113.7]", "",
-		FailurePermanent, CategoryUnknown, RetryNo, SuppressionUnknown, nil},
+	{"MS 5.7.606 unregistered detail by subject", srcExchange + "; text synthetic", "550 5.7.606 Access denied, banned sending IP [203.0.113.7]", "",
+		FailurePermanent, CategoryPolicy, RetryNo, SuppressionUnknown, nil},
+	{"MS-27 invalid recipient under subject 7", srcExchange + "; basic code 550 synthetic", "550 5.7.505 Access denied, banned recipient", StageRCPT,
+		FailurePermanent, CategoryPolicy, RetryNo, SuppressionUnknown, nil},
+	{"MS-04 unregistered detail by subject", srcExchange, "451 4.4.316 Connection refused [Message=Socket error code 10061]", "",
+		FailureTemporary, CategoryRouting, RetryYes, SuppressionUnknown, nil},
 	{"unregistered detail under a whole-subject rule", srcSynthetic, "554 5.6.99 Content rejected", "",
+		FailurePermanent, CategoryContent, RetryNo, SuppressionUnknown, nil},
+	{"unregistered detail under mail system", srcSynthetic, "554 5.3.99 System problem", "",
+		FailurePermanent, CategoryServer, RetryNo, SuppressionUnknown, nil},
+	{"unregistered detail under addressing", srcSynthetic, "550 5.1.99 Address problem", StageRCPT,
 		FailurePermanent, CategoryUnknown, RetryNo, SuppressionUnknown, nil},
+	{"unregistered detail under mailbox", srcSynthetic, "550 5.2.99 Mailbox problem", "",
+		FailurePermanent, CategoryUnknown, RetryNo, SuppressionUnknown, nil},
+	{"unregistered detail under protocol", srcSynthetic, "550 5.5.99 Protocol problem", "",
+		FailurePermanent, CategoryUnknown, RetryNo, SuppressionUnknown, nil},
+	{"unregistered subject", srcSynthetic, "550 5.9.1 Unknown subject", "",
+		FailurePermanent, CategoryUnknown, RetryNo, SuppressionUnknown, nil},
+	{"556 with an unregistered detail under subject 7", srcSynthetic, "556 5.7.99 Refused", "",
+		FailurePermanent, CategoryPolicy, RetryNo, SuppressionUnknown, nil},
+	{"LMTP recipient unknown after the final dot", srcLMTP + "; text synthetic", "550 5.1.1 User unknown", StageLMTPRecipient,
+		FailurePermanent, CategoryRecipientUnknown, RetryNo, SuppressionConsider, nil},
+	{"LMTP over quota after the final dot", srcLMTP + "; text synthetic", "452 4.2.2 Mailbox is over quota", StageLMTPRecipient,
+		FailureTemporary, CategoryMailboxFull, RetryYes, SuppressionNo, nil},
+	{"SMTP recipient unknown after the final dot", srcSynthetic, "550 5.1.1 User unknown", StageMessage,
+		FailurePermanent, CategoryRecipientUnknown, RetryUnknown, SuppressionUnknown, []ConflictKind{ConflictStageCategoryMismatch}},
 	{"no enhanced code", srcSynthetic, "550 Requested action not taken: mailbox unavailable", "",
 		FailurePermanent, CategoryUnknown, RetryNo, SuppressionUnknown, nil},
 	{"no enhanced code text says unknown user", srcSynthetic, "550 User unknown", "",
@@ -157,11 +180,11 @@ func TestClassifyReply(t *testing.T) {
 }
 
 func TestSuppressionConsiderOnlyWithAddressEvidence(t *testing.T) {
-	stages := []Stage{StageUnknown, StageConnect, StageHELO, StageMAIL, StageRCPT, StageDATA, StageMessage, Stage("RCPT"), Stage("DATA"), Stage("bogus")}
+	stages := []Stage{StageUnknown, StageConnect, StageHELO, StageMAIL, StageRCPT, StageDATA, StageMessage, StageLMTPRecipient, Stage("RCPT"), Stage("DATA"), Stage("bogus")}
 	for _, code := range []int{250, 354, 421, 450, 451, 452, 550, 552, 553, 554, 556} {
 		for _, stage := range stages {
 			res := ClassifyReply(Reply{Code: code, Lines: []string{""}}, stage)
-			if res.Suppression == SuppressionConsider && (code != 556 || (stage != StageUnknown && stage != StageRCPT)) {
+			if res.Suppression == SuppressionConsider && (code != 556 || !recipientStage(stage)) {
 				t.Fatalf("consider for %d without enhanced code at %q: %+v", code, stage, res)
 			}
 		}
@@ -177,7 +200,7 @@ func TestSuppressionConsiderOnlyWithAddressEvidence(t *testing.T) {
 						}
 						addressCode := subject == 1 && (detail == 1 || detail == 3 || detail == 6 || detail == 10)
 						addressCode = addressCode || (code == 556 && slices.ContainsFunc(res.Basis, func(e Evidence) bool { return e.Rule == "556.domain" }))
-						if code/100 != 5 || cls != 5 || !addressCode || (stage != StageUnknown && stage != StageRCPT) || len(res.Conflicts) > 0 {
+						if code/100 != 5 || cls != 5 || !addressCode || !recipientStage(stage) || len(res.Conflicts) > 0 {
 							t.Fatalf("consider for %d %s at %q: %+v", code, st, stage, res)
 						}
 					}
@@ -185,6 +208,10 @@ func TestSuppressionConsiderOnlyWithAddressEvidence(t *testing.T) {
 			}
 		}
 	}
+}
+
+func recipientStage(s Stage) bool {
+	return s == StageUnknown || s == StageRCPT || s == StageLMTPRecipient
 }
 
 func registryBounds() (subjects, details int) {

@@ -12,7 +12,8 @@ Status checked on rfc-editor.org, datatracker.ietf.org and iana.org on
 | RFC 5321 section 4.2 | reply syntax and the meaning of the first digit | updated by RFC 7504; draft-ietf-emailcore-rfc5321bis-44 is in the RFC Editor queue |
 | RFC 7504, RFC 7505 | reply codes 521 and 556, X.1.10 (null MX) | |
 | RFC 2034 section 4 | where the enhanced code sits in a reply | the classes must agree; a disagreement becomes a conflict |
-| RFC 3463, RFC 5248 | enhanced code syntax and registry | IANA registry revision 2024-12-06, embedded |
+| RFC 3463, RFC 5248 | enhanced code syntax and registry | IANA registry revision 2024-12-06, embedded; a detail outside it is classified by its subject (RFC 3463 section 2) |
+| RFC 2033 section 4.2 | `StageLMTPRecipient`: one reply per recipient after end of data | LMTP only |
 | RFC 7293 section 15.3 | X.7.17 and X.7.18 (mailbox or domain owner changed) | suppression `unknown`: the codes are about the recipient, not the sender |
 | RFC 3464 | DSN fields and actions | |
 | RFC 3461 section 9.2 | the `smtp` diagnostic type | |

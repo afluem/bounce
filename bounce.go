@@ -54,7 +54,12 @@ const (
 	StageMAIL    Stage = "mail"    // MAIL FROM
 	StageRCPT    Stage = "rcpt"    // RCPT TO
 	StageDATA    Stage = "data"    // the reply to DATA itself (354 or an error)
-	StageMessage Stage = "message" // the reply after the final dot or BDAT LAST
+	StageMessage Stage = "message" // the reply after the final dot or BDAT LAST in SMTP
+
+	// StageLMTPRecipient is one of the replies an LMTP server returns after
+	// the final dot or BDAT LAST: one per accepted recipient, in RCPT order
+	// (RFC 2033 section 4.2). It is recipient evidence, like StageRCPT.
+	StageLMTPRecipient Stage = "lmtp_recipient"
 )
 
 // Failure says whether a delivery attempt failed, and how.
@@ -70,7 +75,9 @@ const (
 
 // Category is the likely cause of a failure, derived from the enhanced
 // status code subject and detail (RFC 3463) or, without one, from a small
-// set of specific reply codes.
+// set of specific reply codes. A detail that is not in the IANA registry
+// takes the category of its subject's X.Y.0 code when that code has one
+// (subjects 3, 4, 6 and 7), as RFC 3463 section 2 asks.
 type Category string
 
 // Categories.
@@ -141,9 +148,11 @@ const (
 // "x.1.recipient" or "556.domain", or one of: "first-digit" (the class of a
 // reply code decided Failure), "action" (the DSN Action), "class" (the
 // class of the DSN Status), "undefined" (a registered enhanced code that no
-// category rule lists), "unregistered" (an enhanced code that is not in the
-// IANA registry), "recipient-evaluated" and "recipient-not-evaluated" (the
-// stage), and "unrecognized" (a Stage outside the constants).
+// category rule lists), "subject-only" (a detail that is not in the IANA
+// registry, classified by its subject), "unregistered" (such a detail under
+// a subject that has no general category), "recipient-evaluated" and
+// "recipient-not-evaluated" (the stage), and "unrecognized" (a Stage
+// outside the constants).
 type Evidence struct {
 	Source Source `json:"source"`
 	Value  string `json:"value"`
@@ -224,7 +233,7 @@ func (r Result) String() string {
 	var b strings.Builder
 	fmt.Fprintf(&b, "%s %s", r.Failure, r.Category)
 	for _, e := range r.Basis {
-		if isCategoryRule(e.Rule) {
+		if e.Rule == ruleSubjectOnly || isCategoryRule(e.Rule) {
 			fmt.Fprintf(&b, " from %s %s", strings.ReplaceAll(strings.Replace(string(e.Source), "dsn", "DSN", 1), "_", " "), e.Value)
 			break
 		}
@@ -254,8 +263,10 @@ func Classify(reply string) (Result, error) {
 // The enhanced code decides Category through a fixed table keyed on its
 // subject and detail; when its class disagrees with the reply code, the
 // Category still comes from it, a ConflictClassMismatch is recorded, and
-// Retry is RetryUnknown. Without a usable enhanced code, only 556 and 521
-// give a Category; any other reply code gives CategoryUnknown.
+// Retry is RetryUnknown. A detail that is not in the IANA registry is
+// classified by its subject alone and never supports SuppressionConsider.
+// Without a usable enhanced code, only 556 and 521 give a Category; any
+// other reply code gives CategoryUnknown.
 func ClassifyReply(r Reply, stage Stage) Result {
 	return classify(input{reply: &r, stage: stage})
 }
@@ -293,6 +304,9 @@ func classify(in input) Result {
 	if rl, ok := matchStatus(st); ok {
 		res.Category, contribution = rl.category, rl.suppression
 		res.Basis = append(res.Basis, Evidence{Source: src, Value: st.String(), Rule: rl.id})
+	} else if rl, ok := matchSubject(st); ok {
+		res.Category = rl.category
+		res.Basis = append(res.Basis, Evidence{Source: src, Value: st.String(), Rule: ruleSubjectOnly})
 	} else if !st.IsZero() {
 		ruleID := "undefined"
 		if !st.Registered() {
@@ -323,7 +337,7 @@ func classify(in input) Result {
 				Detail: fmt.Sprintf("%s is recipient-level but the reply answered %s", res.Category, in.stage),
 			})
 		}
-	case StageRCPT:
+	case StageRCPT, StageLMTPRecipient:
 		res.Basis = append(res.Basis, Evidence{Source: SourceStage, Value: string(in.stage), Rule: "recipient-evaluated"})
 	case StageUnknown:
 	default:

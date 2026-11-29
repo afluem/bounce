@@ -1,5 +1,7 @@
 package bounce
 
+import "slices"
+
 type rule struct {
 	id          string
 	subject     int
@@ -44,6 +46,20 @@ var codeRules = []struct {
 }{
 	{"556.domain", 556, CategoryDomainUnknown, SuppressionConsider},
 	{"521.host", 521, CategoryServer, SuppressionUnknown},
+}
+
+const ruleSubjectOnly = "subject-only"
+
+func matchSubject(st Status) (rule, bool) {
+	if st.IsZero() || st.Registered() {
+		return rule{}, false
+	}
+	for _, r := range statusRules {
+		if r.subject == st.Subject() && (r.details == nil || slices.Contains(r.details, 0)) {
+			return r, true
+		}
+	}
+	return rule{}, false
 }
 
 func matchStatus(st Status) (rule, bool) {

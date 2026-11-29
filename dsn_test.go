@@ -547,7 +547,7 @@ func TestDiagnosticReplyLineLimit(t *testing.T) {
 
 func TestEvidenceRuleNames(t *testing.T) {
 	known := map[string]bool{"first-digit": true, "action": true, "class": true, "undefined": true, "unregistered": true,
-		"recipient-evaluated": true, "recipient-not-evaluated": true, "unrecognized": true}
+		"subject-only": true, "recipient-evaluated": true, "recipient-not-evaluated": true, "unrecognized": true}
 	for _, r := range statusRules {
 		known[r.id] = true
 	}
@@ -562,8 +562,8 @@ func TestEvidenceRuleNames(t *testing.T) {
 			}
 		}
 	}
-	stages := []Stage{StageUnknown, StageConnect, StageRCPT, StageMessage, Stage("bogus")}
-	statuses := []Status{{}, mustStatus(t, "5.1.1"), mustStatus(t, "5.0.0"), mustStatus(t, "4.7.40"), mustStatus(t, "2.0.0")}
+	stages := []Stage{StageUnknown, StageConnect, StageRCPT, StageMessage, StageLMTPRecipient, Stage("bogus")}
+	statuses := []Status{{}, mustStatus(t, "5.1.1"), mustStatus(t, "5.0.0"), mustStatus(t, "4.7.40"), mustStatus(t, "5.1.99"), mustStatus(t, "2.0.0")}
 	for _, st := range statuses {
 		for _, code := range []int{250, 451, 550, 556} {
 			for _, stage := range stages {

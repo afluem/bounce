@@ -85,7 +85,9 @@ per level, 1000 recipients and 10000 fields.
   5xx is permanent (RFC 5321 section 4.2.1). For a DSN recipient, the
   Action field decides first, and a failed recipient takes the class of
   its Status.
-- The enhanced status code (RFC 3463) decides `Category`. Without one, only
+- The enhanced status code (RFC 3463) decides `Category`. A detail that is
+  not in the IANA registry, such as Microsoft's 5.7.606, is classified by
+  its subject alone (RFC 3463 section 2). Without an enhanced code, only
   reply codes 556 and 521 say enough; any other reply gives `unknown`. When
   a DSN Status is less specific than its Diagnostic-Code in the same class,
   as Exim's `5.0.0` is, the Diagnostic-Code supplies the category.
@@ -96,7 +98,8 @@ per level, 1000 recipients and 10000 fields.
   `consider`.
 - `Suppression` is `consider` only for a permanent failure without
   conflicts that carries X.1.1, X.1.3, X.1.6, X.1.10 or 556, returned at
-  RCPT TO, at an unknown stage, or in a DSN recipient with Action failed.
+  RCPT TO, in an LMTP per-recipient reply, at an unknown stage, or in a DSN
+  recipient with Action failed.
 
 The suppression rule is narrow because most 5xx replies are not about the
 address. A 5.7.1 policy block, a blocklisted sending IP, a full mailbox and

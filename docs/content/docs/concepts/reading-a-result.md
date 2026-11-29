@@ -56,8 +56,10 @@ deferring and bouncing. An enhanced code does not override it.
 The likely cause, from the subject and detail of the enhanced status code,
 through the [categories table](../../reference/categories/). In a DSN, a
 Status that is less specific in the same class (`5.0.0`) yields to the
-enhanced code in the Diagnostic-Code. When the codes do not support a
-specific cause, the category is `unknown`.
+enhanced code in the Diagnostic-Code. A detail that is not in the IANA
+registry takes the general category of its subject when the subject has
+one (subjects 3, 4, 6 and 7), with the rule `subject-only`. When the codes
+do not support a specific cause, the category is `unknown`.
 
 ## Basis
 
