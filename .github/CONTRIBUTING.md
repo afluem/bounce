@@ -34,7 +34,8 @@ just golden    # regenerate registry.go and the categories reference page
 just docs      # serve the documentation site at http://localhost:1313/bounce/
 ```
 
-The documentation site lives in `docs/` (Hugo with the Hextra theme).
+The documentation site lives in `docs/`, built on
+[hugo-template](https://afluem.github.io/hugo-template/).
 Pages are Markdown under `docs/content/`, and merging to `main` publishes
 them to GitHub Pages. `docs/content/docs/reference/categories.md` is
 generated from `rules.go` and `docs_test.go`, and a test fails when it

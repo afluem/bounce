@@ -34,9 +34,8 @@ decision they can explain and test.
 
 ## Where its job ends
 
-{{< callout type="info" >}}
-bounce classifies. It does not retry, suppress, send mail or open network connections.
-{{< /callout >}}
+> [!NOTE]
+> bounce classifies. It does not retry, suppress, send mail or open network connections.
 
 It reads codes, not diagnostic text, and has no provider-specific rules
 yet. A reply that carries its meaning only in text, such as `550 User

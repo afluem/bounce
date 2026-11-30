@@ -1,31 +1,14 @@
+_merge: deep
+
 baseURL: https://afluem.github.io/bounce/
 title: bounce
 locale: en-US
 enableRobotsTXT: true
 enableGitInfo: true
-enableInlineShortcodes: true
-refLinksErrorLevel: ERROR
 
 module:
-  hugoVersion:
-    min: "0.146.0"
   imports:
-    - path: github.com/imfing/hextra
-
-outputs:
-  home: [html, llms]
-  page: [html, markdown]
-  section: [html, rss, markdown]
-
-markup:
-  highlight:
-    noClasses: false
-  goldmark:
-    renderer:
-      unsafe: true
-    extensions:
-      typographer:
-        disable: true
+    - path: github.com/afluem/hugo-template
 
 menu:
   main:
@@ -67,47 +50,21 @@ menu:
 
 params:
   description: Parse SMTP replies and delivery status notifications into explainable delivery results - temporary or permanent, the likely cause, the codes behind it, and separate retry and suppression recommendations. A Go library with no dependencies outside the standard library.
-  externalLinkDecoration: true
-  navbar:
-    displayTitle: true
-    displayLogo: true
-    logo:
-      path: images/logo.svg
-      dark: images/logo-dark.svg
-      width: 28
-      height: 28
-    width: wide
-  theme:
-    default: system
-    displayToggle: true
-  page:
-    width: normal
-    contextMenu:
-      enable: true
-      links:
-        - name: Open in ChatGPT
-          icon: chatgpt
-          url: "https://chatgpt.com/?hints=search&q=I%27m+looking+at+this+bounce+documentation%3A+{url}%0AHelp+me+use+it."
-        - name: Open in Claude
-          icon: claude
-          url: "https://claude.ai/new?q=I%27m+looking+at+this+bounce+documentation%3A+{url}%0AHelp+me+use+it."
-  footer:
-    enable: true
-    displayCopyright: false
-    displayPoweredBy: false
-    width: normal
-  displayUpdatedDate: true
-  dateFormat: "January 2, 2006"
-  search:
-    enable: true
-    type: flexsearch
-    flexsearch:
-      index: content
-      tokenize: forward
   editURL:
     enable: true
     base: https://github.com/afluem/bounce/edit/main/docs/content
-  highlight:
-    copy:
-      enable: true
-      display: hover
+  llms:
+    summary: >-
+      bounce is a Go library (`go get github.com/afluem/bounce`) that parses
+      SMTP replies and RFC 3464 delivery status notifications and classifies
+      each outcome. It makes no network calls and has no dependencies outside
+      the standard library.
+    instructions:
+      - "Common path: `res, err := bounce.Classify(\"550 5.1.1 User unknown\")`; `err` only for input that is not an SMTP reply. With the SMTP command: `bounce.ClassifyReply(reply, bounce.StageRCPT)`. From a client library error that holds the code and the text apart (`net/smtp` returns `*textproto.Error`): `reply, err := bounce.NewReply(te.Code, te.Msg)`; never format them into a string for `ParseReply`, and never pass `err.Error()`. DSNs: `dsn, err := bounce.ParseDSN(r)`, then `rcpt.Classify()` for each of `dsn.Recipients`."
+      - "Read `Failure` (none, temporary, permanent, unknown), then `Category`, then `Conflicts`. `Retry` and `Suppression` are recommendations for the caller's policy."
+      - "A permanent failure does not mean the address is invalid. Only `Suppression == consider` is evidence against the recipient; `unknown` is not."
+      - "`Category` `unknown` means the codes do not support a specific cause. It is returned without an error."
+    links:
+      - name: Go API on pkg.go.dev
+        url: https://pkg.go.dev/github.com/afluem/bounce
+        description: Classify, ClassifyReply, ParseReply, ParseDSN, Result and runnable examples

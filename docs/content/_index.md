@@ -4,40 +4,41 @@ layout: hextra-home
 description: Parse SMTP replies and delivery status notifications into explainable delivery results.
 ---
 
-<section class="eg-hero not-prose">
+<section class="af-hero not-prose">
 <div>
-<span class="eg-eyebrow">Open source - Go library - Apache-2.0</span>
-<h1 class="eg-display">Return to sender,<br><em>with the reason.</em></h1>
-<p class="eg-lead">bounce reads an SMTP reply or a delivery status notification and returns what the server said, what the codes most likely mean, and which codes support that reading. Retry and suppression come back as separate recommendations.</p>
-<div class="eg-actions">
-<a class="eg-button eg-button--primary" href="docs/quickstart/">Quickstart</a>
-<a class="eg-button" href="https://github.com/afluem/bounce">View on GitHub</a>
+<span class="af-eyebrow">Open source - Go library - Apache-2.0</span>
+<h1 class="af-display">Return to sender,<br><em>with the reason.</em></h1>
+<p class="af-lead">bounce reads an SMTP reply or a delivery status notification and returns what the server said, what the codes most likely mean, and which codes support that reading. Retry and suppression come back as separate recommendations.</p>
+<div class="af-actions">
+<a class="af-button af-button--primary" href="docs/quickstart/">Quickstart</a>
+<a class="af-button" href="https://github.com/afluem/bounce">View on GitHub</a>
 </div>
 {{< install command="go get github.com/afluem/bounce" >}}
 </div>
-<div class="eg-hero-object">
+<div class="af-hero-object">
 {{< stamp port="5.1.1" caption="Status" name="bounce" size="lg" >}}
-{{< postmark top="AFLUEM" bottom="RETURNED" day="550" year="5.1.1" wide="true" >}}
 </div>
 </section>
 
-<section class="eg-section not-prose">
-<span class="eg-eyebrow">Three 550 replies</span>
-<h2 class="eg-title">A permanent failure is not a bad address.</h2>
-<p class="eg-lead">All three replies end the delivery attempt. Only the first one says the mailbox does not exist.</p>
+<div class="hx:mt-16"></div>
+
+<section class="not-prose">
+<span class="af-eyebrow">Three 550 replies</span>
+<h2 class="af-title">A permanent failure is not a bad address.</h2>
+<p class="af-lead">All three replies end the delivery attempt. Only the first one says the mailbox does not exist.</p>
 
 {{< receipt title="Classify" target="RCPT TO" >}}
 550 5.1.1 The email account that you tried to reach does not exist.
-  <span class="eg-fail">permanent</span> recipient_unknown <span class="eg-dim">from enhanced code 5.1.1</span>
-  retry no; suppression <span class="eg-fail">consider</span>
+  <span class="af-fail">permanent</span> recipient_unknown <span class="af-dim">from enhanced code 5.1.1</span>
+  retry no; suppression <span class="af-fail">consider</span>
 
 550 5.7.1 Message rejected due to policy
-  <span class="eg-fail">permanent</span> policy <span class="eg-dim">from enhanced code 5.7.1</span>
-  retry no; suppression <span class="eg-ok">no</span>
+  <span class="af-fail">permanent</span> policy <span class="af-dim">from enhanced code 5.7.1</span>
+  retry no; suppression <span class="af-ok">no</span>
 
 550 4.2.2 Mailbox full
-  <span class="eg-fail">permanent</span> mailbox_full <span class="eg-dim">from enhanced code 4.2.2</span>
-  <span class="eg-warn">conflict class_mismatch</span>; retry unknown; suppression <span class="eg-ok">no</span>
+  <span class="af-fail">permanent</span> mailbox_full <span class="af-dim">from enhanced code 4.2.2</span>
+  <span class="af-warn">conflict class_mismatch</span>; retry unknown; suppression <span class="af-ok">no</span>
 {{< /receipt >}}
 
 </section>

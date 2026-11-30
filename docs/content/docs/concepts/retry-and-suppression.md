@@ -48,9 +48,8 @@ reports it; your policy acts on it.
 reputation, content, size, rate, sender authentication or a full mailbox.
 `unknown` means they do not say.
 
-{{< callout type="warning" >}}
-Suppressing on policy or reputation blocks stops mail to valid addresses. Microsoft documents 5.7.606 to 5.7.649 as a ban on the sending IP that is lifted by requesting delisting; the recipient is not involved.
-{{< /callout >}}
+> [!WARNING]
+> Suppressing on policy or reputation blocks stops mail to valid addresses. Microsoft documents 5.7.606 to 5.7.649 as a ban on the sending IP that is lifted by requesting delisting; the recipient is not involved.
 
 ## Codes with more than one documented meaning
 

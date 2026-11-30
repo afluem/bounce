@@ -30,13 +30,17 @@ Instructions for coding agents working on this repository.
   and the DSN limits.
 - `testdata/dsn/`: synthetic DSN fixtures, listed in its `README.md`.
 - `registry.go`: generated from the IANA registry XML; never edit by hand.
-- `docs/`: the documentation site (Hugo with the Hextra theme, its own
-  `go.mod`), published to GitHub Pages by `.github/workflows/docs.yml`.
-  Its theme comes from the Afluem design system kit, shared with the
-  other Afluem sites: `assets/css/custom.css`, the shortcodes in
-  `layouts/_shortcodes/`, `layouts/_partials/custom/head-end.html`,
-  `static/images/logo*.svg` and the favicons. Never edit those by hand;
-  they are regenerated from the design system.
+- `docs/`: the documentation site, published to GitHub Pages by
+  `.github/workflows/docs.yml`. It is a Hugo module with its own `go.mod`
+  that imports `github.com/afluem/hugo-template`, which brings Hextra, the
+  Afluem design system, the shortcodes (`install`, `receipt`, `note`,
+  `status`, `rubber`, `stamp`), the favicons, `llms.txt` and a Markdown
+  version of every page. The site holds only `hugo.yaml` and `content/`:
+  no layouts, styles or static files. A change to how the site looks goes
+  to the template; `params.llms` in `hugo.yaml` holds the text agents read
+  first in `llms.txt`. `just docs-build` fails on a warning or on a link
+  to a page, heading or file the site does not have. Update the template
+  with `go run github.com/gohugoio/hugo@v0.170.1 mod get -u` in `docs/`.
 - `release-please-config.json`, `.release-please-manifest.json` and
   `CHANGELOG.md` (written by the first release): the release state.
   `.github/workflows/release.yml` runs release-please on every push to

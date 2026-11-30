@@ -62,7 +62,7 @@ docs:
 
 [doc("Build the documentation site into docs/public")]
 docs-build:
-    cd docs && go run {{hugo}} --gc --minify
+    cd docs && go run {{hugo}} --gc --minify --cleanDestinationDir --panicOnWarning
 
 [doc("Benchmarks")]
 bench:
