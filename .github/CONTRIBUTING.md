@@ -57,7 +57,9 @@ Coding agents: see [AGENTS.md](../AGENTS.md).
 Releases are automated with [release-please](https://github.com/googleapis/release-please).
 Every push to `main` updates a release pull request that holds the next
 version and its `CHANGELOG.md` section, both computed from the commit
-titles since the last release:
+titles since the last release. The first release is 0.1.0
+(`initial-version` in `release-please-config.json`); without it
+release-please would start at 1.0.0:
 
 - `feat` raises the minor version, `fix` and `perf` the patch version;
 - before 1.0, a breaking change (`!` after the type, and a
