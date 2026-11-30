@@ -93,3 +93,26 @@ func FuzzParseStatus(f *testing.F) {
 		}
 	})
 }
+
+func FuzzStatusUnmarshalText(f *testing.F) {
+	for _, s := range []string{"5.1.1", "4.7.606", "2.0.0", "5.01.1", "", "5.1"} {
+		f.Add(s)
+	}
+	f.Fuzz(func(t *testing.T, s string) {
+		var st Status
+		if err := st.UnmarshalText([]byte(s)); err != nil {
+			if !st.IsZero() {
+				t.Fatalf("UnmarshalText(%q) failed but left %v", s, st)
+			}
+			return
+		}
+		b, err := st.MarshalText()
+		if err != nil {
+			t.Fatal(err)
+		}
+		var again Status
+		if err := again.UnmarshalText(b); err != nil || again != st {
+			t.Fatalf("round trip of %q: %v, %v", s, again, err)
+		}
+	})
+}

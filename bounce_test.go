@@ -1,7 +1,11 @@
 package bounce
 
 import (
+	"bytes"
+	"crypto/sha256"
 	"encoding/json"
+	"fmt"
+	"os"
 	"reflect"
 	"slices"
 	"strings"
@@ -14,6 +18,9 @@ const (
 	srcExchange3 = "https://learn.microsoft.com/en-us/troubleshoot/exchange/email-delivery/ndr/fix-error-code-550-4-4-7-in-exchange-online (retrieved 2026-11-29)"
 	srcRRVS      = "https://www.rfc-editor.org/rfc/rfc7293#section-12.2 (retrieved 2026-11-29)"
 	srcLMTP      = "https://www.rfc-editor.org/rfc/rfc2033#section-4.2 (retrieved 2026-11-29)"
+	srcOutlook   = "https://techcommunity.microsoft.com/blog/microsoftdefenderforoffice365blog/strengthening-email-ecosystem-outlook%E2%80%99s-new-requirements-for-high%E2%80%90volume-senders/4399730 (retrieved 2026-11-29)"
+	srcNullMX    = "https://www.rfc-editor.org/rfc/rfc7505#section-4.2 (retrieved 2026-11-29)"
+	srcRFC5321   = "https://www.rfc-editor.org/rfc/rfc5321#section-4.5.3.1.10 (retrieved 2026-11-29)"
 	srcSynthetic = "synthetic"
 )
 
@@ -70,8 +77,8 @@ var classifyCases = []classifyCase{
 		FailurePermanent, CategoryContent, RetryNo, SuppressionNo, nil},
 	{"MS-03 class mismatch", srcExchange3, "550 4.4.7 QUEUE.Expired; message expired", "",
 		FailurePermanent, CategoryExpired, RetryUnknown, SuppressionNo, []ConflictKind{ConflictClassMismatch}},
-	{"MS-10 recipient not found read as domain", srcExchange + "; basic code 550 synthetic", "550 5.1.10 Recipient not found", "",
-		FailurePermanent, CategoryDomainUnknown, RetryNo, SuppressionConsider, nil},
+	{"MS-10 recipient not found", srcExchange + "; " + srcNullMX + "; basic code 550 synthetic", "550 5.1.10 Recipient not found", "",
+		FailurePermanent, CategoryRecipientUnknown, RetryNo, SuppressionConsider, nil},
 	{"MS-11 sender quota read as mailbox full", srcExchange + "; basic code 550 synthetic", "550 5.2.2 Submission quota exceeded", "",
 		FailurePermanent, CategoryMailboxFull, RetryNo, SuppressionNo, nil},
 	{"MS-15 nonexistent recipient read as server", srcExchange + "; basic code 550 synthetic", "550 5.4.1 Recipient address rejected: Access denied", "",
@@ -80,7 +87,23 @@ var classifyCases = []classifyCase{
 		FailurePermanent, CategoryUnknown, RetryNo, SuppressionUnknown, nil},
 	{"MS-18", srcExchange + "; basic code 550 synthetic", "550 5.7.1 Delivery not authorized", "",
 		FailurePermanent, CategoryPolicy, RetryNo, SuppressionNo, nil},
-	{"MS 5.7.606 unregistered detail by subject", srcExchange + "; text synthetic", "550 5.7.606 Access denied, banned sending IP [203.0.113.7]", "",
+	{"MS 5.7.606 banned sending IP", srcExchange + "; text synthetic", "550 5.7.606 Access denied, banned sending IP [203.0.113.7]", StageRCPT,
+		FailurePermanent, CategoryPolicy, RetryNo, SuppressionNo, nil},
+	{"MS 5.7.649 end of the banned IP range", srcExchange + "; text synthetic", "550 5.7.649 Access denied, banned sending IP [203.0.113.7]", "",
+		FailurePermanent, CategoryPolicy, RetryNo, SuppressionNo, nil},
+	{"5.7.650 after the documented range", srcSynthetic, "550 5.7.650 Access denied", "",
+		FailurePermanent, CategoryPolicy, RetryNo, SuppressionUnknown, nil},
+	{"MS 5.7.515 authentication level", srcOutlook + "; domain synthetic", "550 5.7.515 Access denied, sending domain example.com does not meet the required authentication level.", StageRCPT,
+		FailurePermanent, CategorySenderAuthentication, RetryNo, SuppressionNo, nil},
+	{"MS 5.7.509 DMARC reject", srcExchange + "; domain synthetic", "550 5.7.509 Access denied, sending domain example.com does not pass DMARC verification and has a DMARC policy of reject.", "",
+		FailurePermanent, CategorySenderAuthentication, RetryNo, SuppressionNo, nil},
+	{"MS 5.7.508 IPv6 range limit", srcExchange + "; address synthetic", "550 5.7.508 Access denied, [2001:db8::25] has exceeded permitted limits within /64 range", "",
+		FailurePermanent, CategoryRateLimited, RetryNo, SuppressionNo, nil},
+	{"MS 4.7.500 temporary restriction", srcExchange + "; basic code 451 synthetic", "451 4.7.500 Access denied, please try again later", "",
+		FailureTemporary, CategoryPolicy, RetryYes, SuppressionNo, nil},
+	{"5.7.850 outside the class 4 restriction range", srcSynthetic, "550 5.7.850 Access denied", "",
+		FailurePermanent, CategoryPolicy, RetryNo, SuppressionUnknown, nil},
+	{"MS 5.7.504 recipient rejected keeps unknown", srcExchange + "; basic code 550 synthetic", "550 5.7.504 Recipient address rejected: Access denied", StageRCPT,
 		FailurePermanent, CategoryPolicy, RetryNo, SuppressionUnknown, nil},
 	{"MS-27 invalid recipient under subject 7", srcExchange + "; basic code 550 synthetic", "550 5.7.505 Access denied, banned recipient", StageRCPT,
 		FailurePermanent, CategoryPolicy, RetryNo, SuppressionUnknown, nil},
@@ -114,8 +137,10 @@ var classifyCases = []classifyCase{
 		FailurePermanent, CategoryPolicy, RetryNo, SuppressionNo, nil},
 	{"5xx alone is not recipient evidence", srcSynthetic, "550 5.0.0 Rejected", "",
 		FailurePermanent, CategoryUnknown, RetryNo, SuppressionUnknown, nil},
-	{"null mx 556", srcSynthetic, "556 5.1.10 Recipient address has null MX", "",
+	{"null mx 556", srcNullMX, "556 5.1.10 Recipient address has null MX", "",
 		FailurePermanent, CategoryDomainUnknown, RetryNo, SuppressionConsider, nil},
+	{"552 5.5.3 too many recipients stays permanent", srcRFC5321 + "; not applied, see standards.md", "552 5.5.3 Too many recipients", StageRCPT,
+		FailurePermanent, CategoryRateLimited, RetryNo, SuppressionNo, nil},
 	{"556 without enhanced code", srcSynthetic, "556 Domain does not accept mail", "",
 		FailurePermanent, CategoryDomainUnknown, RetryNo, SuppressionConsider, nil},
 	{"521 at connect", srcSynthetic, "521 Host does not accept mail", StageConnect,
@@ -222,16 +247,55 @@ func registryBounds() (subjects, details int) {
 }
 
 func TestRuleTableDetailsDoNotOverlap(t *testing.T) {
-	seen := map[[2]int]string{}
+	seen := map[[3]int]string{}
 	for _, r := range statusRules {
 		for _, d := range r.details {
-			k := [2]int{r.subject, d}
+			k := [3]int{r.subject, d, r.replyCode}
 			if prev, ok := seen[k]; ok {
 				t.Fatalf("X.%d.%d is in rules %s and %s", r.subject, d, prev, r.id)
+			}
+			if prev, ok := seen[[3]int{r.subject, d, 0}]; ok && r.replyCode != 0 {
+				t.Fatalf("rule %s for reply code %d follows the general rule %s for X.%d.%d and can never match", r.id, r.replyCode, prev, r.subject, d)
 			}
 			seen[k] = r.id
 			if _, ok := registry[[2]uint16{uint16(r.subject), uint16(d)}]; !ok {
 				t.Fatalf("rule %s names X.%d.%d, which is not in the IANA registry", r.id, r.subject, d)
+			}
+		}
+	}
+}
+
+func TestProviderRules(t *testing.T) {
+	for _, r := range providerRules {
+		if r.suppression == SuppressionConsider {
+			t.Fatalf("provider rule %s gives consider; a provider rule never may", r.id)
+		}
+		if r.provider == "" || !strings.HasPrefix(r.source, "https://") {
+			t.Fatalf("provider rule %s has no provider or official source", r.id)
+		}
+		for _, d := range r.details {
+			for det := d.lo; det <= d.hi; det++ {
+				if _, ok := registry[[2]uint16{uint16(r.subject), uint16(det)}]; ok {
+					t.Fatalf("provider rule %s covers X.%d.%d, which is in the IANA registry", r.id, r.subject, det)
+				}
+			}
+		}
+	}
+	for _, class := range []int{4, 5} {
+		for det := 0; det <= 999; det++ {
+			var matched []string
+			for _, r := range providerRules {
+				if r.class != 0 && r.class != class {
+					continue
+				}
+				for _, d := range r.details {
+					if det >= d.lo && det <= d.hi {
+						matched = append(matched, r.id)
+					}
+				}
+			}
+			if len(matched) > 1 && providerRules[slices.IndexFunc(providerRules, func(r providerRule) bool { return r.id == matched[0] })].class == 0 {
+				t.Fatalf("%d.7.%d is in provider rules %v; only a class-specific rule may come before another", class, det, matched)
 			}
 		}
 	}
@@ -315,5 +379,95 @@ func BenchmarkClassify(b *testing.B) {
 		if _, err := Classify(reply); err != nil {
 			b.Fatal(err)
 		}
+	}
+}
+
+const rulesSum = "testdata/rules.sum"
+
+func rulesDigest(t *testing.T) string {
+	t.Helper()
+	h := sha256.New()
+	enc := json.NewEncoder(h)
+	write := func(res Result) {
+		res.RulesVersion = 0
+		if err := enc.Encode(res); err != nil {
+			t.Fatal(err)
+		}
+	}
+	stages := []Stage{StageUnknown, StageConnect, StageHELO, StageMAIL, StageRCPT, StageDATA, StageMessage, StageLMTPRecipient, Stage("bogus")}
+	for _, class := range []int{2, 4, 5} {
+		codes := []int{class*100 + 50}
+		switch class {
+		case 4:
+			codes = append(codes, 421)
+		case 5:
+			codes = append(codes, 521, 552, 556)
+		}
+		for subject := 0; subject <= 8; subject++ {
+			last := 40
+			if subject == 7 {
+				last = 999
+			}
+			for detail := 0; detail <= last; detail++ {
+				for _, code := range codes {
+					r, err := NewReply(code, fmt.Sprintf("%d.%d.%d x", class, subject, detail))
+					if err != nil {
+						t.Fatal(err)
+					}
+					for _, st := range stages {
+						write(ClassifyReply(r, st))
+					}
+				}
+			}
+		}
+	}
+	for _, tt := range classifyCases {
+		r, err := ParseReply(tt.reply)
+		if err != nil {
+			t.Fatal(err)
+		}
+		write(ClassifyReply(r, tt.stage))
+	}
+	files, err := os.ReadDir("testdata/dsn")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, f := range files {
+		d, err := ParseDSN(bytes.NewReader(readFixture(t, f.Name())))
+		if err != nil {
+			continue
+		}
+		for _, rcpt := range d.Recipients {
+			write(rcpt.Classify())
+		}
+	}
+	return fmt.Sprintf("%x", h.Sum(nil))
+}
+
+func TestRulesVersion(t *testing.T) {
+	digest := rulesDigest(t)
+	want := fmt.Sprintf("%d %s\n", RulesVersion, digest)
+	got, err := os.ReadFile(rulesSum)
+	if err != nil && !*update {
+		t.Fatalf("%s is missing; run: just golden", rulesSum)
+	}
+	var version int
+	var recorded string
+	if len(got) > 0 {
+		if _, err := fmt.Sscanf(string(got), "%d %s", &version, &recorded); err != nil {
+			t.Fatalf("%s: %v", rulesSum, err)
+		}
+	}
+	if recorded != "" && recorded != digest && version == RulesVersion {
+		t.Fatalf("the rules now give a different Result for some input; increase RulesVersion in rules.go, then run: just golden")
+	}
+	if *update {
+		if err := os.WriteFile(rulesSum, []byte(want), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		return
+	}
+	if string(got) != want {
+		t.Fatalf("%s is out of date; run: just golden", rulesSum)
 	}
 }

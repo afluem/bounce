@@ -18,7 +18,7 @@ wraps `ErrTooLarge`, with no partial result.
 | `MaxMIMEParts` | 64 | parts examined in one multipart entity |
 | `MaxRecipients` | 1000 | recipient groups in one DSN |
 | `MaxFieldBytes` | 64 KiB | one unfolded DSN field |
-| `MaxFields` | 10000 | fields in one delivery-status part |
+| `MaxFields` | 10000 | fields in one delivery-status part, and lines of the notification's header |
 
 RFC 5321 section 4.5.3.1.5 limits a reply line to 512 octets. Real servers
 exceed it, so bounce accepts longer lines within `MaxReplyBytes`.

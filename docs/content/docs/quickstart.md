@@ -61,7 +61,7 @@ For a DSN that reports three recipients:
 
 ```
 bob@example.net failed permanent recipient_unknown from DSN status 5.1.1; retry no; suppression consider
-carol@example.org delayed temporary server from DSN status 4.4.1; retry yes; suppression unknown
+carol@example.org delayed temporary server from DSN status 4.4.1; retry wait; suppression unknown
 dave@example.org delivered none (action delivered)
 ```
 

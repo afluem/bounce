@@ -8,29 +8,29 @@ description: Each category, the codes that produce it, what it contributes to su
 
 A category is the likely cause of a failure. bounce derives it from the subject and detail of the enhanced status code (RFC 3463) with the tables below or, when no usable enhanced code is present, from the reply codes listed for a category. The class digit does not affect the category; it decides `Failure`.
 
-A rule matches only a code that appears in the IANA registry revision of 2024-12-06. A detail that is not in the registry, such as Microsoft's 5.7.606, takes the category of its subject's X.Y.0 code when that code has a rule (subjects 3, 4, 6 and 7), because RFC 3463 section 2 asks clients to report the subject when they do not recognize the detail; the tables list it as `subject-only`. The suppression column shows what a rule contributes; `consider` also needs a permanent failure with no conflict, at RCPT TO, in an LMTP per-recipient reply, at an unknown stage, or in a DSN recipient with Action failed.
+A rule matches only a code that appears in the IANA registry revision of 2024-12-06. A detail that is not in the registry takes a provider rule when a provider documents it, such as Microsoft's 5.7.606 for a banned sending IP; provider rules never decide `Failure` and never give `consider`. Any other unregistered detail takes the category of its subject's X.Y.0 code when that code has a rule (subjects 3, 4, 6 and 7), because RFC 3463 section 2 asks clients to report the subject when they do not recognize the detail; the tables list it as `subject-only`, and its suppression stays `unknown` because the detail can concern the recipient, as Microsoft's 5.7.505 "banned recipient" does. The suppression column shows what a rule contributes; `consider` also needs a permanent failure with no conflict, at RCPT TO, in an LMTP per-recipient reply, at an unknown stage, or in a DSN recipient with Action failed.
 
 ## `recipient_unknown`
 
-The receiving server says the mailbox does not exist (X.1.1), the address syntax is invalid (X.1.3), or the mailbox moved and left no forwarding address (X.1.6).
+The receiving server says the mailbox does not exist (X.1.1), the address syntax is invalid (X.1.3), or the mailbox moved and left no forwarding address (X.1.6). X.1.10 with a reply code other than 556 is here too: Microsoft returns 550 5.1.10 for a recipient its directory does not find, while the IANA registry defines X.1.10 as a null MX.
 
 | Rule | Codes | Suppression |
 |---|---|---|
-| `x.1.recipient` | X.1.1, X.1.3, X.1.6 | `consider` |
+| `x.1.recipient` | X.1.1, X.1.3, X.1.6, X.1.10 with a reply code other than 556 | `consider` |
 
 Next step: Check the address for typos before suppressing it. Together with `domain_unknown`, this is the only category that can produce `consider`. A 4.1.1 reply means the receiving side could not complete its lookup; it says nothing final about the mailbox, and its suppression stays `unknown`.
 
 ## `domain_unknown`
 
-The destination domain does not exist (X.1.2), or it publishes a null MX and accepts no mail (X.1.10, reply code 556, RFC 7505).
+The destination domain does not exist (X.1.2), or it publishes a null MX and accepts no mail (X.1.10 with reply code 556 or without a reply code, or 556 alone; RFC 7505 section 4.2).
 
 | Rule | Codes | Suppression |
 |---|---|---|
-| `x.1.null-mx` | X.1.10 | `consider` |
+| `x.1.null-mx` | X.1.10 with reply code 556 or none | `consider` |
 | `x.1.system` | X.1.2 | `unknown` |
 | `556.domain` | reply code 556 without a usable enhanced code | `consider` |
 
-Next step: A null MX is a statement by the domain owner, so X.1.10 and 556 can produce `consider`. X.1.2 can come from a DNS lookup that failed and was reported as permanent, so its suppression stays `unknown`.
+Next step: A null MX is a statement by the domain owner, so X.1.10 with 556, and 556 alone, can produce `consider`. X.1.2 can come from a DNS lookup that failed and was reported as permanent, so its suppression stays `unknown`.
 
 ## `mailbox_disabled`
 
@@ -118,29 +118,36 @@ The content or media type was rejected or could not be converted (X.6.x, X.3.3),
 | `x.3.features` | X.3.3 | `no` |
 | `x.6.content` | X.6.* | `no` |
 | `subject-only` | X.6.z with a detail that is not in the registry | `unknown` |
+| `microsoft.from-header` | X.7.512 ([Microsoft Exchange Online](https://learn.microsoft.com/en-us/exchange/mail-flow-best-practices/non-delivery-reports-in-exchange-online/non-delivery-reports-in-exchange-online)) | `no` |
 
 Next step: Change the message or the route; the recipient address is not involved.
 
 ## `policy`
 
-The receiving side refused delivery by policy (X.7.0, X.7.1, X.7.2, X.7.15, X.7.17-19). Spam and reputation blocks usually arrive as 5.7.1, with the reason only in the text.
+The receiving side refused delivery by policy (X.7.0, X.7.1, X.7.2, X.7.15, X.7.17-19). Spam and reputation blocks usually arrive as 5.7.1, with the reason only in the text. Microsoft documents its own details outside the registry: a banned sender or sending IP (5.7.501-503, 5.7.511, 5.7.606-649, 5.7.705, 5.7.708, 5.7.750, 5.7.800), a temporary restriction (4.7.500-699, 4.7.850-899), and blocks set by an organization (5.7.64, 5.7.124, 5.7.133-136, 5.7.506, 5.7.507, 5.7.510, 5.7.513, 5.7.520, 5.7.703).
 
 | Rule | Codes | Suppression |
 |---|---|---|
 | `x.7.policy` | X.7.0, X.7.1, X.7.2, X.7.15, X.7.19 | `no` |
 | `subject-only` | X.7.z with a detail that is not in the registry | `unknown` |
 | `x.7.owner-changed` | X.7.17, X.7.18 | `unknown` |
+| `microsoft.restricted` | 4.7.500-699, 4.7.850-899 ([Microsoft Exchange Online](https://learn.microsoft.com/en-us/exchange/mail-flow-best-practices/non-delivery-reports-in-exchange-online/non-delivery-reports-in-exchange-online)) | `no` |
+| `microsoft.banned-sender` | X.7.501-503, X.7.511, X.7.606-649, X.7.705, X.7.708, X.7.750, X.7.800 ([Microsoft Exchange Online](https://learn.microsoft.com/en-us/exchange/mail-flow-best-practices/non-delivery-reports-in-exchange-online/non-delivery-reports-in-exchange-online)) | `no` |
+| `microsoft.blocked` | X.7.64, X.7.506, X.7.507, X.7.510, X.7.513, X.7.520, X.7.703 ([Microsoft Exchange Online](https://learn.microsoft.com/en-us/exchange/mail-flow-best-practices/non-delivery-reports-in-exchange-online/non-delivery-reports-in-exchange-online)) | `no` |
+| `microsoft.sender-not-allowed` | X.7.124, X.7.133-136 ([Microsoft Exchange Online](https://learn.microsoft.com/en-us/exchange/mail-flow-best-practices/non-delivery-reports-in-exchange-online/non-delivery-reports-in-exchange-online)) | `no` |
 
 Next step: Read the diagnostic text and the receiving provider's documentation, and check whether the sending IP or domain is listed. The code alone does not say which policy applied. X.7.17 and X.7.18 (RFC 7293) say the mailbox or its domain changed owner after the date the sender gave, which is about the recipient, so their suppression is `unknown`.
 
 ## `sender_authentication`
 
-Authentication of the sender failed: SMTP AUTH credentials or mechanism (X.7.8, X.7.9, X.7.12-14), or SPF, DKIM, DMARC, ARC, reverse DNS, or a sender domain with a null MX (X.7.20-27, X.7.29).
+Authentication of the sender failed: SMTP AUTH credentials or mechanism (X.7.8, X.7.9, X.7.12-14), or SPF, DKIM, DMARC, ARC, reverse DNS, or a sender domain with a null MX (X.7.20-27, X.7.29). Microsoft adds 5.7.57, 5.7.367 and 5.7.509, and Outlook.com 5.7.515 for a domain below its required authentication level.
 
 | Rule | Codes | Suppression |
 |---|---|---|
 | `x.7.credentials` | X.7.8, X.7.9, X.7.12, X.7.13, X.7.14 | `no` |
 | `x.7.authentication` | X.7.20, X.7.21, X.7.22, X.7.23, X.7.24, X.7.25, X.7.26, X.7.27, X.7.29 | `no` |
+| `microsoft.authentication` | X.7.57, X.7.367, X.7.509 ([Microsoft Exchange Online](https://learn.microsoft.com/en-us/exchange/mail-flow-best-practices/non-delivery-reports-in-exchange-online/non-delivery-reports-in-exchange-online)) | `no` |
+| `microsoft.authentication-level` | X.7.515 ([Outlook.com](https://techcommunity.microsoft.com/blog/microsoftdefenderforoffice365blog/strengthening-email-ecosystem-outlook%E2%80%99s-new-requirements-for-high%E2%80%90volume-senders/4399730)) | `no` |
 
 Next step: Fix the sending domain's DNS records or the submission credentials.
 
@@ -156,25 +163,27 @@ Next step: Check the envelope sender address and that its domain resolves.
 
 ## `transport_security`
 
-A transport security requirement was not met: encryption needed (X.7.10, X.7.11), REQUIRETLS (X.7.30), or a security conversion or cryptographic failure (X.7.3-7).
+A transport security requirement was not met: encryption needed (X.7.10, X.7.11), REQUIRETLS (X.7.30), or a security conversion or cryptographic failure (X.7.3-7). Microsoft adds 5.7.321-325 for DANE and DNSSEC failures toward the destination.
 
 | Rule | Codes | Suppression |
 |---|---|---|
 | `x.7.transport` | X.7.3, X.7.4, X.7.5, X.7.6, X.7.7, X.7.10, X.7.11, X.7.30 | `no` |
+| `microsoft.dane` | X.7.321-325 ([Microsoft Exchange Online](https://learn.microsoft.com/en-us/exchange/mail-flow-best-practices/non-delivery-reports-in-exchange-online/non-delivery-reports-in-exchange-online)) | `no` |
 
 Next step: Compare the TLS configuration of the sending side with what the receiving side requires.
 
 ## `rate_limited`
 
-The receiving side is limiting the sender: congestion (X.4.5), too many recipients in one transaction (X.5.3), or a mail flood (X.7.28).
+The receiving side is limiting the sender: congestion (X.4.5), too many recipients in one transaction (X.5.3), or a mail flood (X.7.28). Microsoft adds 5.7.232, 5.7.233, 5.7.236 and 5.7.508 for sending limits.
 
 | Rule | Codes | Suppression |
 |---|---|---|
 | `x.4.congestion` | X.4.5 | `no` |
 | `x.5.recipients` | X.5.3 | `no` |
 | `x.7.flood` | X.7.28 | `no` |
+| `microsoft.rate` | X.7.232, X.7.233, X.7.236, X.7.508 ([Microsoft Exchange Online](https://learn.microsoft.com/en-us/exchange/mail-flow-best-practices/non-delivery-reports-in-exchange-online/non-delivery-reports-in-exchange-online)) | `no` |
 
-Next step: Slow down, split large recipient lists across transactions, and retry later. The limit applies to the sender.
+Next step: Slow down and split large recipient lists across transactions. A temporary failure can be retried later. 552 5.5.3 stays permanent with `Retry` `no`: RFC 5321 section 4.5.3.1.10 asks clients to treat it as temporary, but its successor draft and Postfix do not, and neither does bounce. The limit applies to the sender.
 
 ## `unknown`
 

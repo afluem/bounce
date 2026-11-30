@@ -19,7 +19,7 @@ bounce parses both and returns, for each outcome:
 | What did the server send? | `Facts`: reply code, enhanced code, text, DSN Action and Status, stage |
 | Did the attempt fail, and is it temporary? | `Failure`: `none`, `temporary`, `permanent`, `unknown` |
 | What is the likely cause? | `Category`, with the codes in `Basis` and any disagreement in `Conflicts` |
-| Is another attempt of this message appropriate? | `Retry`: `yes`, `no`, `unknown` |
+| Should the sender attempt this message again? | `Retry`: `yes`, `no`, `unknown`, or `wait` for a delayed DSN recipient |
 | Is the address itself in doubt? | `Suppression`: `consider`, `no`, `unknown` |
 
 Many systems collapse these into a single "hard bounce" flag. Keeping them
@@ -37,9 +37,10 @@ decision they can explain and test.
 > [!NOTE]
 > bounce classifies. It does not retry, suppress, send mail or open network connections.
 
-It reads codes, not diagnostic text, and has no provider-specific rules
-yet. A reply that carries its meaning only in text, such as `550 User
-unknown`, classifies as `unknown`. Plain-text bounces, ESP webhook payloads
+It reads codes, not diagnostic text. Its only provider rules cover
+enhanced codes that Microsoft documents outside the IANA registry. A reply
+that carries its meaning only in text, such as `550 User unknown`,
+classifies as `unknown`. Plain-text bounces, ESP webhook payloads
 and read receipts (RFC 8098) are out of scope.
 
 {{< cards >}}

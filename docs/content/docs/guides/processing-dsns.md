@@ -34,9 +34,9 @@ returns a separate result for each.
 | Action | Failure | Meaning (RFC 3464 section 2.3.3) |
 |---|---|---|
 | `failed` | from the Status class | final: the reporting MTA stopped trying |
-| `delayed` | `temporary` | not final: still trying, until Will-Retry-Until |
+| `delayed` | `temporary`, `Retry` `wait` | not final: still trying, until Will-Retry-Until; do not send again |
 | `delivered` | `none` | delivered to the mailbox, which does not mean read |
-| `relayed` | `none` | handed to a system that sends no further DSNs |
+| `relayed` | `none` | handed to a system that sends no further DSNs; a failure Status means information was lost in relaying (section 2.3.3) and is not a conflict |
 | `expanded` | `none` | delivered to an alias or list and expanded |
 | missing, or any other value | `unknown` | not defined by RFC 3464 |
 
@@ -137,16 +137,23 @@ SMTP reply when it starts with a reply code. At most 64 anomalies are kept
 per notification.
 
 For the `rfc822` address type and for an address without a type, the
-angle brackets around the address and a comment after it are removed, and
-a comment after an MTA name is removed too. The values as sent stay in
-`Fields`.
+angle brackets around the address and the comments before and after it
+are removed, with or without a space before the parenthesis; a comment
+inside a quoted local part stays. Comments are also removed from a `dns`
+MTA name and from the address type itself (`(x) rfc822` reads as
+`rfc822`). Other address types, such as
+`x400`, keep their parentheses, which are part of the address. The values
+as sent stay in `Fields`.
 
 ## Input that is still malformed
 
 - A recipient group with neither Final-Recipient nor Original-Recipient.
 - A group that repeats Final-Recipient, Action or Status with a different
   value, which is also what two recipients without an empty line between
-  them look like.
+  them look like. Values are compared as read: spacing, comments, the case
+  of the address type, of the domain, of the Action and the form of the
+  Status do not count, while the case of the local part does
+  (`a@example.net` and `A@example.net` are different recipients).
 - A line that is not a field at the start of a group.
 - A delivery-status part with no recipient group.
 - A multipart entity with an unparseable Content-Type, because its

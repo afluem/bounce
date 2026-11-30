@@ -3,6 +3,7 @@ package bounce
 import (
 	"bytes"
 	"cmp"
+	"encoding/base64"
 	"errors"
 	"fmt"
 	"io"
@@ -36,7 +37,7 @@ var dsnCases = []struct {
 	}},
 	{"mixed.eml", "relay.example.com", []wantRecipient{
 		{"bob@example.net", ActionFailed, "5.1.1", FailurePermanent, CategoryRecipientUnknown, RetryNo, SuppressionConsider, nil},
-		{"carol@example.org", ActionDelayed, "4.4.1", FailureTemporary, CategoryServer, RetryYes, SuppressionUnknown, nil},
+		{"carol@example.org", ActionDelayed, "4.4.1", FailureTemporary, CategoryServer, RetryWait, SuppressionUnknown, nil},
 		{"dave@example.org", ActionDelivered, "2.0.0", FailureNone, "", "", "", nil},
 	}},
 	{"exim.eml", "mail.example.com", []wantRecipient{
@@ -60,6 +61,9 @@ var dsnCases = []struct {
 	{"contradiction.eml", "mx.example.com", []wantRecipient{
 		{"judy@example.net", ActionFailed, "5.1.1", FailurePermanent, CategoryRecipientUnknown, RetryUnknown, SuppressionUnknown, []ConflictKind{ConflictStatusDiagnosticMismatch}},
 		{"mallory@example.net", ActionDelayed, "5.1.1", FailureTemporary, CategoryRecipientUnknown, RetryUnknown, SuppressionUnknown, []ConflictKind{ConflictActionStatusMismatch}},
+	}},
+	{"relayed-with-loss.eml", "gw.example.com", []wantRecipient{
+		{"quinn@example.net", ActionRelayed, "5.6.4", FailureNone, "", "", "", nil},
 	}},
 	{"no-reporting-mta.eml", "", []wantRecipient{
 		{"niaj@example.net", ActionFailed, "5.1.10", FailurePermanent, CategoryDomainUnknown, RetryNo, SuppressionConsider, nil},
@@ -92,7 +96,7 @@ var dsnCases = []struct {
 		{"zara@example.net", ActionFailed, "", FailurePermanent, CategoryUnknown, RetryNo, SuppressionUnknown, nil},
 	}},
 	{"office365-part-header.eml", "EXAMPLE0381.example.com", []wantRecipient{
-		{"adam@example.net", ActionFailed, "5.1.10", FailurePermanent, CategoryDomainUnknown, RetryNo, SuppressionConsider, nil},
+		{"adam@example.net", ActionFailed, "5.1.10", FailurePermanent, CategoryRecipientUnknown, RetryNo, SuppressionConsider, nil},
 	}},
 	{"sendgrid.eml", "out.example.com", []wantRecipient{
 		{"bella@example.net", ActionFailed, "5.0.0", FailurePermanent, CategoryRecipientUnknown, RetryNo, SuppressionConsider, nil},
@@ -309,10 +313,29 @@ func TestParseDSNToleratedForms(t *testing.T) {
 		{"x400; /C=US/ADMD= /PRMD=Example/S=Alice (x)", Address{"x400", "/C=US/ADMD= /PRMD=Example/S=Alice (x)"}},
 		{"rfc822; \"a (b)\"@example.net", Address{"rfc822", "\"a (b)\"@example.net"}},
 		{"rfc822; <>", Address{"rfc822", "<>"}},
+		{"rfc822;alice@example.net(comment)", Address{"rfc822", "alice@example.net"}},
+		{"rfc822; <alice@example.net>(comment)", Address{"rfc822", "alice@example.net"}},
+		{"rfc822; (old) alice@example.net (new (nested))", Address{"rfc822", "alice@example.net"}},
+		{"(x) rfc822; <a@example.net>", Address{"rfc822", "a@example.net"}},
+		{"rfc822; \"a (b)\"@example.net(c)", Address{"rfc822", "\"a (b)\"@example.net"}},
+		{"rfc822; a@example.net (unclosed", Address{"rfc822", "a@example.net (unclosed"}},
 	}
 	for _, tt := range forms {
 		if got := parseAddress(tt.field); got != tt.want {
 			t.Errorf("parseAddress(%q) = %+v, want %+v", tt.field, got, tt.want)
+		}
+	}
+	mtas := []struct {
+		field string
+		want  MTA
+	}{
+		{"dns; mx.example.net (203.0.113.5)", MTA{"dns", "mx.example.net"}},
+		{"dns;mx.example.net(203.0.113.5)", MTA{"dns", "mx.example.net"}},
+		{"x-local-hostname; host (a)", MTA{"x-local-hostname", "host (a)"}},
+	}
+	for _, tt := range mtas {
+		if got := parseMTA(tt.field); got != tt.want {
+			t.Errorf("parseMTA(%q) = %+v, want %+v", tt.field, got, tt.want)
 		}
 	}
 	diags := []struct {
@@ -512,6 +535,16 @@ func report(statusBody string) string {
 		"--b\r\nContent-Type: message/delivery-status\r\n\r\n" + statusBody + "\r\n--b--\r\n"
 }
 
+func base64Spaced(s string) string {
+	enc := base64.StdEncoding.EncodeToString([]byte(s))
+	var b strings.Builder
+	for i := 0; i < len(enc); i += 16 {
+		b.WriteString(enc[i:min(i+16, len(enc))])
+		b.WriteString(" \t \r\n")
+	}
+	return b.String()
+}
+
 const oneRecipient = "Reporting-MTA: dns; mx.example.com\r\n\r\nFinal-Recipient: rfc822; a@example.net\r\nAction: failed\r\nStatus: 5.1.1\r\n"
 
 func TestParseDSNGenerated(t *testing.T) {
@@ -564,6 +597,12 @@ func TestParseDSNGenerated(t *testing.T) {
 		{"repeated action with another value", report(oneRecipient + "Action: delivered\r\n"), ErrMalformedDSN, 0},
 		{"repeated status with another value", report(oneRecipient + "Status: 5.7.1\r\n"), ErrMalformedDSN, 0},
 		{"repeated action with the same value", report(oneRecipient + "action: FAILED\r\n"), nil, 1},
+		{"repeated status with a comment", report(oneRecipient + "Status: 5.1.1 (user unknown)\r\n"), nil, 1},
+		{"repeated final recipient with other spacing and domain case", report(oneRecipient + "Final-Recipient: RFC822;a@EXAMPLE.net (Alice)\r\n"), nil, 1},
+		{"repeated final recipient differing in local-part case", report(oneRecipient + "Final-Recipient: rfc822; A@example.net\r\n"), ErrMalformedDSN, 0},
+		{"header lines within the limit", strings.Repeat("X-A: b\r\n", MaxFields-2) + report(oneRecipient), nil, 1},
+		{"header lines over the limit", strings.Repeat("X-A: b\r\n", MaxFields+1) + report(oneRecipient), ErrTooLarge, 0},
+		{"base64 with spaces and tabs", strings.Replace(report(base64Spaced(oneRecipient)), "Content-Type: message/delivery-status\r\n", "Content-Type: message/delivery-status\r\nContent-Transfer-Encoding: base64\r\n", 1), nil, 1},
 		{"field limit", report(oneRecipient + strings.Repeat("X-A: b\r\n", MaxFields)), ErrTooLarge, 0},
 		{"exactly MaxDSNBytes", "Content-Type: message/delivery-status\r\n\r\n" + oneRecipient + strings.Repeat("\r\n", (MaxDSNBytes-len("Content-Type: message/delivery-status\r\n\r\n"+oneRecipient))/2), nil, 1},
 		{"one byte over MaxDSNBytes", "Content-Type: message/delivery-status\r\n\r\n" + oneRecipient + strings.Repeat("\r\n", (MaxDSNBytes-len("Content-Type: message/delivery-status\r\n\r\n"+oneRecipient))/2) + "\n", ErrTooLarge, 0},

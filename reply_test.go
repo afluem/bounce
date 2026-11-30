@@ -237,3 +237,50 @@ func FuzzParseReply(f *testing.F) {
 		}
 	})
 }
+
+func FuzzNewReply(f *testing.F) {
+	for _, c := range []struct {
+		code  int
+		text  string
+		stage uint8
+	}{
+		{550, "5.1.1 User unknown", 4},
+		{451, "4.7.500 Access denied, please try again later", 0},
+		{556, "5.1.10 Recipient address has null MX", 4},
+		{552, "5.5.3 Too many recipients\n5.5.3 Split the list", 4},
+		{421, "", 1},
+	} {
+		f.Add(c.code, c.text, c.stage)
+	}
+	stages := []Stage{StageUnknown, StageConnect, StageHELO, StageMAIL, StageRCPT, StageDATA, StageMessage, StageLMTPRecipient, Stage("bogus")}
+	f.Fuzz(func(t *testing.T, code int, text string, stage uint8) {
+		r, err := NewReply(code, text)
+		if err != nil {
+			if !errors.Is(err, ErrMalformedReply) && !errors.Is(err, ErrTooLarge) {
+				t.Fatalf("unexpected error type: %v", err)
+			}
+			return
+		}
+		st := stages[int(stage)%len(stages)]
+		res := ClassifyReply(r, st)
+		if res.RulesVersion != RulesVersion {
+			t.Fatalf("RulesVersion %d, want %d", res.RulesVersion, RulesVersion)
+		}
+		if res.Suppression == SuppressionConsider && (res.Failure != FailurePermanent || len(res.Conflicts) > 0) {
+			t.Fatalf("consider without a clean permanent failure: %+v", res)
+		}
+		if res.Suppression == SuppressionConsider {
+			switch st {
+			case StageUnknown, StageRCPT, StageLMTPRecipient:
+			default:
+				t.Fatalf("consider at stage %q: %+v", st, res)
+			}
+		}
+		if res.Retry == RetryWait {
+			t.Fatalf("RetryWait for a reply; it is only for a delayed DSN recipient: %+v", res)
+		}
+		if !reflect.DeepEqual(res, ClassifyReply(r, st)) {
+			t.Fatal("classification is not deterministic")
+		}
+	})
+}

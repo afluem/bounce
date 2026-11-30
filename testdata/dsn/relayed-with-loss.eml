@@ -1,0 +1,21 @@
+From: postmaster@gw.example.com
+To: sender@example.com
+Subject: Relayed with loss of information
+MIME-Version: 1.0
+Content-Type: multipart/report; report-type=delivery-status; boundary=rl
+
+--rl
+Content-Type: text/plain
+
+Your message was relayed to a gateway that converted it with loss of information.
+
+--rl
+Content-Type: message/delivery-status
+
+Reporting-MTA: dns; gw.example.com
+
+Final-Recipient: rfc822; quinn@example.net
+Action: relayed
+Status: 5.6.4
+
+--rl--

@@ -95,7 +95,8 @@ Deviations from RFC 3464 that leave the recipients readable, such as a
 missing Action or whitespace before a colon, are tolerated and listed in
 `dsn.Anomalies`.
 Input is capped at 4 MiB, 8 MIME levels, 64 parts per level, 1000
-recipients, 10000 fields and 64 KiB of returned-message header.
+recipients, 10000 fields, 10000 lines of notification header and 64 KiB
+of returned-message header.
 
 ## How a result is built
 
@@ -104,8 +105,12 @@ recipients, 10000 fields and 64 KiB of returned-message header.
   Action field decides first, and a failed recipient takes the class of
   its Status.
 - The enhanced status code (RFC 3463) decides `Category`. A detail that is
-  not in the IANA registry, such as Microsoft's 5.7.606, is classified by
-  its subject alone (RFC 3463 section 2). Without an enhanced code, only
+  not in the IANA registry takes a provider rule when the provider
+  documents it, such as Microsoft's 5.7.606 for a banned sending IP, and
+  otherwise is classified by its subject alone (RFC 3463 section 2).
+  Provider rules never decide `Failure` and never give `consider`. X.1.10
+  is a null MX with reply code 556 and an unknown recipient with any other,
+  as Microsoft uses it. Without an enhanced code, only
   reply codes 556 and 521 say enough; any other reply gives `unknown`. When
   a DSN Status is less specific than its Diagnostic-Code in the same class,
   as Exim's `5.0.0` is, the Diagnostic-Code supplies the category.
@@ -114,6 +119,11 @@ recipients, 10000 fields and 64 KiB of returned-message header.
   FROM, a delayed DSN with a 5.x.x Status, or a Status that contradicts its
   Diagnostic-Code. A conflict makes `Retry` `unknown` and rules out
   `consider`.
+- A DSN recipient with Action delayed gets `Retry` `wait`: the reporting
+  MTA is still trying, and sending again would duplicate the message.
+- Each result carries `RulesVersion`, which grows whenever a release
+  changes the result of any input, so a stored result can be traced to
+  its rules.
 - `Suppression` is `consider` only for a permanent failure without
   conflicts that carries X.1.1, X.1.3, X.1.6, X.1.10 or 556, returned at
   RCPT TO, in an LMTP per-recipient reply, at an unknown stage, or in a DSN
@@ -127,8 +137,9 @@ Suppressing on them stops mail to people who can receive it.
 ## Scope
 
 bounce classifies. Retry scheduling, suppression lists and sending stay in
-your system. It reads codes, not diagnostic text, and has no
-provider-specific rules yet, so `550 User unknown` classifies as `unknown`.
+your system. It reads codes, not diagnostic text, so `550 User unknown`
+classifies as `unknown`. Its only provider rules cover enhanced codes that
+Microsoft documents outside the IANA registry.
 Plain-text bounces that are not RFC 3464 reports return `ErrNotDSN`.
 
 ## Project

@@ -51,10 +51,12 @@ fuzz-all time="30s":
     just fuzz FuzzParseReply {{time}}
     just fuzz FuzzParseStatus {{time}}
     just fuzz FuzzParseDSN {{time}}
+    just fuzz FuzzNewReply {{time}}
+    just fuzz FuzzStatusUnmarshalText {{time}}
 
 [doc("Regenerate registry.go from the IANA XML and the categories reference page after an intended change")]
 golden:
-    go test . -run 'TestRegistryMatchesIANA|TestGeneratedCategoryDocs' -args -update
+    go test . -run 'TestRegistryMatchesIANA|TestGeneratedCategoryDocs|TestRulesVersion' -args -update
 
 [doc("Serve the documentation site at http://localhost:1313/bounce/")]
 docs:

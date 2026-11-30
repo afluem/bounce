@@ -10,12 +10,12 @@ Status checked on rfc-editor.org, datatracker.ietf.org and iana.org on
 | Specification | Used for | Notes |
 |---|---|---|
 | RFC 5321 section 4.2 | reply syntax and the meaning of the first digit | updated by RFC 7504; draft-ietf-emailcore-rfc5321bis-44 is in the RFC Editor queue |
-| RFC 7504, RFC 7505 | reply codes 521 and 556, X.1.10 (null MX) | |
+| RFC 7504, RFC 7505 | reply codes 521 and 556, X.1.10 (null MX) | X.1.10 is a null MX with reply code 556 or no reply code, and an unknown recipient with any other reply code, because Microsoft returns 550 5.1.10 for a recipient it does not find |
 | RFC 2034 section 4 | where the enhanced code sits in a reply | the classes must agree; a disagreement becomes a conflict |
-| RFC 3463, RFC 5248 | enhanced code syntax and registry | IANA registry revision 2024-12-06, embedded; a detail outside it is classified by its subject (RFC 3463 section 2) |
+| RFC 3463, RFC 5248 | enhanced code syntax and registry | IANA registry revision 2024-12-06, embedded; a detail outside it takes a provider rule when the provider documents it (Microsoft Exchange Online and Outlook.com), and otherwise is classified by its subject (RFC 3463 section 2) |
 | RFC 2033 section 4.2 | `StageLMTPRecipient`: one reply per recipient after end of data | LMTP only |
 | RFC 7293 section 15.3 | X.7.17 and X.7.18 (mailbox or domain owner changed) | suppression `unknown`: the codes are about the recipient, not the sender |
-| RFC 3464 | DSN fields and actions | |
+| RFC 3464 | DSN fields and actions | Action relayed with a failure Status is not a conflict: section 2.3.3 allows it for relaying with loss of information. Action delayed gives `Retry` `wait` |
 | RFC 3461 section 9.2 | the `smtp` diagnostic type | |
 | RFC 6522 | multipart/report, including nested reports; the header of the returned message in the third part | obsoletes RFC 3462 |
 | RFC 6533 | global-delivery-status | accepted; utf-8 addresses kept as sent |

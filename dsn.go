@@ -37,7 +37,7 @@ const (
 	// MaxFieldBytes bounds one unfolded DSN field.
 	MaxFieldBytes = 64 << 10
 	// MaxFields bounds the fields in one delivery-status part, across all
-	// groups.
+	// groups, and the lines of the notification's header.
 	MaxFields = 10000
 )
 
@@ -212,8 +212,10 @@ type Recipient struct {
 // (such as 5.0.0), from the enhanced code in Diagnostic-Code. Without a
 // valid Status, the reply code in Diagnostic-Code stands in for its class.
 //
-// For Action delayed, Retry is RetryYes because the reporting MTA is still
-// retrying until WillRetryUntil; it does not ask the caller to resend.
+// For Action delayed, Retry is RetryWait: the reporting MTA is still
+// retrying until WillRetryUntil, and sending again would duplicate the
+// message. Action relayed is FailureNone with any Status: RFC 3464 section
+// 2.3.3 allows a failure Status when information was lost in relaying.
 func (r Recipient) Classify() Result {
 	return classify(input{
 		reply:     r.Diagnostic.Reply,
@@ -246,7 +248,11 @@ func (r Recipient) Classify() Result {
 // Final-Recipient nor Original-Recipient is malformed.
 func ParseDSN(r io.Reader) (*DSN, error) {
 	lr := &limitReader{r: r, left: MaxDSNBytes}
-	msg, err := mail.ReadMessage(bufio.NewReader(lr))
+	hl := &headerLines{r: lr, left: MaxFields}
+	msg, err := mail.ReadMessage(bufio.NewReader(hl))
+	if hl.exceeded {
+		return nil, fmt.Errorf("%w: the notification header has over %d lines", ErrTooLarge, MaxFields)
+	}
 	if err != nil {
 		return nil, lr.wrap(err, "message header")
 	}
@@ -323,6 +329,42 @@ func (l *limitReader) wrap(err error, where string) error {
 		return fmt.Errorf("%w: %s ends early", ErrMalformedDSN, where)
 	}
 	return fmt.Errorf("%w: cannot parse %s", ErrMalformedDSN, where)
+}
+
+type headerLines struct {
+	r        io.Reader
+	left     int
+	done     bool
+	empty    bool
+	exceeded bool
+}
+
+func (h *headerLines) Read(p []byte) (int, error) {
+	if h.exceeded {
+		return 0, errLimit
+	}
+	n, err := h.r.Read(p)
+	if h.done {
+		return n, err
+	}
+	for i, c := range p[:n] {
+		switch c {
+		case '\r':
+		case '\n':
+			if h.empty {
+				h.done = true
+				return n, err
+			}
+			h.empty = true
+			if h.left--; h.left < 0 {
+				h.exceeded = true
+				return i, errLimit
+			}
+		default:
+			h.empty = false
+		}
+	}
+	return n, err
 }
 
 type walker struct {
@@ -457,9 +499,27 @@ func transferDecoder(h textproto.MIMEHeader, body io.Reader) (io.Reader, bool) {
 	case "quoted-printable":
 		return quotedprintable.NewReader(body), true
 	case "base64":
-		return base64.NewDecoder(base64.StdEncoding, body), true
+		return base64.NewDecoder(base64.StdEncoding, base64Alphabet{body}), true
 	}
 	return nil, false
+}
+
+type base64Alphabet struct{ r io.Reader }
+
+func (b base64Alphabet) Read(p []byte) (int, error) {
+	for {
+		n, err := b.r.Read(p)
+		kept := 0
+		for _, c := range p[:n] {
+			if c >= 'A' && c <= 'Z' || c >= 'a' && c <= 'z' || c >= '0' && c <= '9' || c == '+' || c == '/' || c == '=' {
+				p[kept] = c
+				kept++
+			}
+		}
+		if kept > 0 || err != nil || n == 0 {
+			return kept, err
+		}
+	}
 }
 
 func bareMediaType(ct string) string {
@@ -691,10 +751,11 @@ func parseRecipient(g []rawField, group int, an *anomalies) (Recipient, error) {
 		name := strings.ToLower(f.name)
 		switch name {
 		case "final-recipient", "action", "status":
-			if prev, ok := first[name]; ok && !strings.EqualFold(prev, f.value) {
+			value := canonicalValue(name, f.value)
+			if prev, ok := first[name]; ok && prev != value {
 				return Recipient{}, fmt.Errorf("repeats %s with a different value", textproto.CanonicalMIMEHeaderKey(f.name))
 			}
-			first[name] = f.value
+			first[name] = value
 		}
 		switch {
 		case name == "final-recipient" && !haveFinal:
@@ -743,18 +804,39 @@ func parseRecipient(g []rawField, group int, an *anomalies) (Recipient, error) {
 	return r, nil
 }
 
+func canonicalValue(name, v string) string {
+	switch name {
+	case "final-recipient":
+		a := parseAddress(v)
+		if a.Type == "" || a.Type == "rfc822" {
+			if at := strings.LastIndexByte(a.Address, '@'); at >= 0 {
+				return a.Type + ";" + a.Address[:at] + strings.ToLower(a.Address[at:])
+			}
+		}
+		return a.Type + ";" + a.Address
+	case "action":
+		return strings.ToLower(firstToken(v))
+	case "status":
+		if st, err := ParseStatus(firstToken(v)); err == nil {
+			return st.String()
+		}
+		return firstToken(v)
+	}
+	return v
+}
+
 func splitTyped(v string) (string, string) {
 	typ, val, ok := strings.Cut(v, ";")
 	if !ok {
 		return "", strings.TrimSpace(v)
 	}
-	return strings.ToLower(strings.TrimSpace(typ)), strings.TrimSpace(val)
+	return strings.ToLower(removeComments(typ)), strings.TrimSpace(val)
 }
 
 func parseAddress(v string) Address {
 	typ, addr := splitTyped(v)
 	if typ == "" || typ == "rfc822" {
-		addr = stripComment(addr)
+		addr = stripComments(addr)
 		if len(addr) > 2 && addr[0] == '<' && addr[len(addr)-1] == '>' {
 			addr = strings.TrimSpace(addr[1 : len(addr)-1])
 		}
@@ -764,18 +846,76 @@ func parseAddress(v string) Address {
 
 func parseMTA(v string) MTA {
 	typ, name := splitTyped(v)
-	return MTA{Type: typ, Name: stripComment(name)}
+	if typ == "" || typ == "dns" {
+		name = stripComments(name)
+	}
+	return MTA{Type: typ, Name: name}
 }
 
-func stripComment(s string) string {
-	if strings.HasSuffix(s, ")") {
-		if i := strings.IndexAny(s, " \t"); i >= 0 {
-			if j := strings.IndexByte(s[i:], '('); j >= 0 && strings.TrimSpace(s[i:i+j]) == "" {
-				return s[:i]
+type commentSpan struct{ start, end int }
+
+func comments(s string) ([]commentSpan, bool) {
+	var spans []commentSpan
+	depth, start, quoted := 0, 0, false
+	for i := 0; i < len(s); i++ {
+		switch c := s[i]; {
+		case c == '\\' && (quoted || depth > 0):
+			i++
+		case quoted:
+			if c == '"' {
+				quoted = false
+			}
+		case c == '"' && depth == 0:
+			quoted = true
+		case c == '(':
+			if depth == 0 {
+				start = i
+			}
+			depth++
+		case c == ')' && depth > 0:
+			if depth--; depth == 0 {
+				spans = append(spans, commentSpan{start, i + 1})
 			}
 		}
 	}
-	return s
+	return spans, depth == 0 && !quoted
+}
+
+func stripComments(s string) string {
+	spans, ok := comments(s)
+	if !ok {
+		return s
+	}
+	end := len(s)
+	for i := len(spans) - 1; i >= 0 && strings.TrimSpace(s[spans[i].end:end]) == ""; i-- {
+		end = spans[i].start
+	}
+	begin := 0
+	for _, sp := range spans {
+		if sp.start >= end || strings.TrimSpace(s[begin:sp.start]) != "" {
+			break
+		}
+		begin = sp.end
+	}
+	if begin >= end {
+		return strings.TrimSpace(s)
+	}
+	return strings.TrimSpace(s[begin:end])
+}
+
+func removeComments(s string) string {
+	spans, ok := comments(s)
+	if !ok {
+		return strings.TrimSpace(s)
+	}
+	var b strings.Builder
+	last := 0
+	for _, sp := range spans {
+		b.WriteString(s[last:sp.start])
+		last = sp.end
+	}
+	b.WriteString(s[last:])
+	return strings.TrimSpace(b.String())
 }
 
 func firstToken(v string) string {

@@ -21,8 +21,10 @@ Instructions for coding agents working on this repository.
 - `bounce.go`: package doc, `Classify`, `ClassifyReply`, and the result
   types (`Result`, `Facts`, `Failure`, `Category`, `Evidence`, `Conflict`,
   `Retry`, `Suppression`, `Stage`).
-- `rules.go`: the ordered rule tables from enhanced status code (and the
-  reply codes 556 and 521) to category and suppression contribution.
+- `rules.go`: `RulesVersion` and the ordered rule tables from enhanced
+  status code (and the reply codes 556 and 521) to category and
+  suppression contribution, including the provider rules for enhanced
+  codes a provider documents outside the IANA registry.
 - `reply.go`: `Reply`, `ParseReply`, `NewReply` and their limits.
 - `status.go`: `Status`, `ParseStatus`.
 - `dsn.go`: `ParseDSN`, `DSN`, `Recipient`, `Recipient.Classify`,
@@ -73,6 +75,9 @@ Instructions for coding agents working on this repository.
 - A new or changed category or rule updates `categoryDocs` in
   `docs_test.go` and runs `just golden`; `TestGeneratedCategoryDocs` fails
   otherwise.
+- A change that alters the Result of any input increases `RulesVersion`
+  in `rules.go` and runs `just golden`; `TestRulesVersion` compares a
+  digest of the results with `testdata/rules.sum` and fails otherwise.
 - Every classification change adds a case to `classifyCases` in
   `bounce_test.go`, with its source, or a fixture to `dsnCases` in
   `dsn_test.go`.

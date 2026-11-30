@@ -20,8 +20,10 @@
 //
 // Classification uses only the reply code, the enhanced status code, the
 // DSN Action and Status fields and the stage. It does not match diagnostic
-// text and has no provider-specific rules. CategoryUnknown is a legitimate
-// result, not an error.
+// text. Enhanced codes that a provider documents outside the IANA registry,
+// such as Microsoft's 5.7.606-649 for a banned sending IP, have provider
+// rules; they never decide Failure and never give SuppressionConsider.
+// CategoryUnknown is a legitimate result, not an error.
 //
 // ParseDSN returns one Recipient per recipient group; each is classified
 // on its own with Recipient.Classify, because one DSN can report failed,
@@ -100,7 +102,7 @@ const (
 	CategoryUnknown              Category = "unknown"
 )
 
-// Retry says whether another attempt of the same message is appropriate.
+// Retry says whether the sender should attempt the same message again.
 type Retry string
 
 // Retry values. Retry is "" when Failure is FailureNone.
@@ -108,6 +110,10 @@ const (
 	RetryYes     Retry = "yes"
 	RetryNo      Retry = "no"
 	RetryUnknown Retry = "unknown"
+	// RetryWait: the outcome is not final because a reporting MTA is still
+	// trying (a DSN recipient with Action delayed). Sending again would
+	// duplicate the message; a later DSN, or none, reports the outcome.
+	RetryWait Retry = "wait"
 )
 
 // Suppression says whether the evidence supports considering the recipient
@@ -145,7 +151,7 @@ const (
 // used it.
 //
 // Rule is the identifier of a row in the category tables, such as
-// "x.1.recipient" or "556.domain", or one of: "first-digit" (the class of a
+// "x.1.recipient", "556.domain" or "microsoft.banned-sender", or one of: "first-digit" (the class of a
 // reply code decided Failure), "action" (the DSN Action), "class" (the
 // class of the DSN Status), "undefined" (a registered enhanced code that no
 // category rule lists), "subject-only" (a detail that is not in the IANA
@@ -208,14 +214,16 @@ type Facts struct {
 }
 
 // Result is a classification with its facts, evidence and recommendations.
+// RulesVersion is the RulesVersion of the package that produced it.
 type Result struct {
-	Facts       Facts       `json:"facts"`
-	Failure     Failure     `json:"failure"`
-	Category    Category    `json:"category,omitempty"`
-	Basis       []Evidence  `json:"basis"`
-	Conflicts   []Conflict  `json:"conflicts,omitempty"`
-	Retry       Retry       `json:"retry,omitempty"`
-	Suppression Suppression `json:"suppression,omitempty"`
+	RulesVersion int         `json:"rules_version"`
+	Facts        Facts       `json:"facts"`
+	Failure      Failure     `json:"failure"`
+	Category     Category    `json:"category,omitempty"`
+	Basis        []Evidence  `json:"basis"`
+	Conflicts    []Conflict  `json:"conflicts,omitempty"`
+	Retry        Retry       `json:"retry,omitempty"`
+	Suppression  Suppression `json:"suppression,omitempty"`
 }
 
 // String returns a one-line summary, such as "permanent recipient_unknown
@@ -263,8 +271,11 @@ func Classify(reply string) (Result, error) {
 // The enhanced code decides Category through a fixed table keyed on its
 // subject and detail; when its class disagrees with the reply code, the
 // Category still comes from it, a ConflictClassMismatch is recorded, and
-// Retry is RetryUnknown. A detail that is not in the IANA registry is
-// classified by its subject alone and never supports SuppressionConsider.
+// Retry is RetryUnknown. A detail that is not in the IANA registry takes a
+// provider rule when one documents it, and otherwise is classified by its
+// subject alone; neither ever supports SuppressionConsider. X.1.10 means a
+// null MX (RFC 7505) with reply code 556 or no reply code, and an unknown
+// recipient with any other reply code, as Microsoft uses it.
 // Without a usable enhanced code, only 556 and 521 give a Category; any
 // other reply code gives CategoryUnknown.
 func ClassifyReply(r Reply, stage Stage) Result {
@@ -281,7 +292,7 @@ type input struct {
 }
 
 func classify(in input) Result {
-	res := Result{Facts: Facts{Reply: in.reply, Stage: in.stage, Action: in.action, Status: in.status, Recipient: in.recipient}}
+	res := Result{RulesVersion: RulesVersion, Facts: Facts{Reply: in.reply, Stage: in.stage, Action: in.action, Status: in.status, Recipient: in.recipient}}
 	if in.reply != nil {
 		res.Conflicts = append(res.Conflicts, replyConflicts(*in.reply)...)
 	}
@@ -301,9 +312,16 @@ func classify(in input) Result {
 	if in.dsn {
 		st, src = effectiveDSNStatus(in)
 	}
-	if rl, ok := matchStatus(st); ok {
+	replyCode := 0
+	if in.reply != nil {
+		replyCode = in.reply.Code
+	}
+	if rl, ok := matchStatus(st, replyCode); ok {
 		res.Category, contribution = rl.category, rl.suppression
 		res.Basis = append(res.Basis, Evidence{Source: src, Value: st.String(), Rule: rl.id})
+	} else if pr, ok := matchProvider(st); ok {
+		res.Category, contribution = pr.category, pr.suppression
+		res.Basis = append(res.Basis, Evidence{Source: src, Value: st.String(), Rule: pr.id})
 	} else if rl, ok := matchSubject(st); ok {
 		res.Category = rl.category
 		res.Basis = append(res.Basis, Evidence{Source: src, Value: st.String(), Rule: ruleSubjectOnly})
@@ -352,6 +370,8 @@ func classify(in input) Result {
 		res.Retry = RetryUnknown
 	case in.dsn && in.action == ActionFailed && res.Failure == FailureTemporary:
 		res.Retry = RetryUnknown
+	case in.dsn && in.action == ActionDelayed:
+		res.Retry = RetryWait
 	case res.Failure == FailureTemporary:
 		res.Retry = RetryYes
 	default:
@@ -442,7 +462,9 @@ func dsnFailure(in input, res *Result) Failure {
 		})
 	}
 	switch in.action {
-	case ActionDelivered, ActionRelayed, ActionExpanded:
+	case ActionRelayed:
+		return FailureNone
+	case ActionDelivered, ActionExpanded:
 		if class == 4 || class == 5 {
 			mismatch("2")
 		}
@@ -494,6 +516,11 @@ func isCategoryRule(id string) bool {
 		}
 	}
 	for _, r := range codeRules {
+		if r.id == id {
+			return true
+		}
+	}
+	for _, r := range providerRules {
 		if r.id == id {
 			return true
 		}

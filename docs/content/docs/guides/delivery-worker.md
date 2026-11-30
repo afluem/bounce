@@ -104,6 +104,11 @@ A reply to the greeting, EHLO or MAIL FROM arrives before any recipient is
 named, so its `Suppression` is `no`. A 5xx at RCPT TO concerns that one
 recipient; the transaction can continue with the others.
 
+A 421 at any stage means the server is closing the transmission channel
+(RFC 5321 section 3.8). It ends the session for every recipient not yet
+answered, not only the current one: requeue the rest of the transaction
+instead of treating the 421 as a per-recipient result.
+
 The reply after end of data covers every recipient the server accepted
 (RFC 5321 section 4.1.1.4). A recipient-level code there, such as 5.1.1,
 cannot be tied to one address, so it produces a `stage_category_mismatch`

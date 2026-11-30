@@ -16,6 +16,7 @@ from that provider's public documentation. None comes from a real mailbox.
 | `nested.eml` | multipart/report inside multipart/mixed |
 | `base64.eml` | delivery-status part in base64 |
 | `global.eml` | RFC 6533 global-delivery-status with a utf-8 address |
+| `relayed-with-loss.eml` | Action relayed with a 5.6.4 Status: relayed with loss of information, as RFC 3464 section 2.3.3 allows |
 | `contradiction.eml` | `Status: 5.1.1` with a 452 4.2.2 Diagnostic-Code, and Action delayed with a 5.x.x Status |
 | `no-reporting-mta.eml` | recipient group only, no per-message fields |
 | `bad-status.eml` | invalid Status value and an x-postfix diagnostic type |

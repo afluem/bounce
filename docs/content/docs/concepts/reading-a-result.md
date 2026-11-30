@@ -8,6 +8,7 @@ The result for `550 4.2.2 Mailbox full` in reply to RCPT TO, as JSON:
 
 ```json
 {
+  "rules_version": 1,
   "facts": {
     "reply": { "code": 550, "status": "4.2.2", "lines": ["Mailbox full"] },
     "stage": "rcpt"
@@ -57,8 +58,10 @@ The likely cause, from the subject and detail of the enhanced status code,
 through the [categories table](../../reference/categories/). In a DSN, a
 Status that is less specific in the same class (`5.0.0`) yields to the
 enhanced code in the Diagnostic-Code. A detail that is not in the IANA
-registry takes the general category of its subject when the subject has
-one (subjects 3, 4, 6 and 7), with the rule `subject-only`. When the codes
+registry takes a provider rule when the provider documents it, such as
+`microsoft.banned-sender` for 5.7.606, and otherwise the general category
+of its subject when the subject has one (subjects 3, 4, 6 and 7), with
+the rule `subject-only`. When the codes
 do not support a specific cause, the category is `unknown`.
 
 ## Basis
@@ -67,6 +70,8 @@ The codes that decided `Failure` and `Category`, in the order bounce read
 them. Each entry names its source (`reply_code`, `enhanced_code`, `stage`,
 `dsn_action`, `dsn_status`, `dsn_diagnostic`) and a stable rule ID, so a
 stored result can be traced back to the rule that produced it.
+`rules_version` is the `RulesVersion` of the release that produced the
+result; it grows whenever a release changes the result of any input.
 
 ## Conflicts
 
