@@ -12,8 +12,10 @@ import (
 	"mime/quotedprintable"
 	"net/mail"
 	"net/textproto"
+	"strconv"
 	"strings"
 	"time"
+	"unicode/utf8"
 )
 
 // Limits applied by ParseDSN. Input over a limit returns an error wrapping
@@ -109,11 +111,12 @@ type Field struct {
 }
 
 // Address is a typed address field, such as "rfc822; alice@example.com".
-// Type is lowercased. For the rfc822 type and for a value without a type,
-// Address is the address without the angle brackets around it and without
-// a comment after it. For any other type it is kept as sent, including RFC
-// 6533 utf-8 encodings, which are not decoded. The value as sent is in
-// Fields.
+// Type is lowercased. For the rfc822 type, the utf-8 type and a value
+// without a type, Address is the address without the angle brackets around
+// it and without a comment after it. For the utf-8 type (RFC 6533), each
+// \x{HEX} sequence is also decoded to its character, so
+// "utf-8; jos\x{E9}@example.net" gives "jos\u00e9@example.net". For any
+// other type it is kept as sent. The value as sent is in Fields.
 type Address struct {
 	Type    string `json:"type,omitempty"`
 	Address string `json:"address"`
@@ -808,7 +811,7 @@ func canonicalValue(name, v string) string {
 	switch name {
 	case "final-recipient":
 		a := parseAddress(v)
-		if a.Type == "" || a.Type == "rfc822" {
+		if a.Type == "" || a.Type == "rfc822" || a.Type == "utf-8" {
 			if at := strings.LastIndexByte(a.Address, '@'); at >= 0 {
 				return a.Type + ";" + a.Address[:at] + strings.ToLower(a.Address[at:])
 			}
@@ -835,13 +838,40 @@ func splitTyped(v string) (string, string) {
 
 func parseAddress(v string) Address {
 	typ, addr := splitTyped(v)
-	if typ == "" || typ == "rfc822" {
+	if typ == "" || typ == "rfc822" || typ == "utf-8" {
 		addr = stripComments(addr)
 		if len(addr) > 2 && addr[0] == '<' && addr[len(addr)-1] == '>' {
 			addr = strings.TrimSpace(addr[1 : len(addr)-1])
 		}
 	}
+	if typ == "utf-8" {
+		addr = decodeEmbeddedUnicode(addr)
+	}
 	return Address{Type: typ, Address: addr}
+}
+
+// decodeEmbeddedUnicode replaces each RFC 6533 EmbeddedUnicodeChar,
+// "\x{" HEXPOINT "}" with 2 to 6 hexadecimal digits, by the character it
+// names. A sequence that does not name a valid character is kept as is.
+func decodeEmbeddedUnicode(s string) string {
+	if !strings.Contains(s, `\x{`) {
+		return s
+	}
+	var b strings.Builder
+	for i := 0; i < len(s); {
+		if strings.HasPrefix(s[i:], `\x{`) {
+			if end := strings.IndexByte(s[i+3:], '}'); end >= 2 && end <= 6 {
+				if v, err := strconv.ParseUint(s[i+3:i+3+end], 16, 32); err == nil && utf8.ValidRune(rune(v)) {
+					b.WriteRune(rune(v))
+					i += 3 + end + 1
+					continue
+				}
+			}
+		}
+		b.WriteByte(s[i])
+		i++
+	}
+	return b.String()
 }
 
 func parseMTA(v string) MTA {

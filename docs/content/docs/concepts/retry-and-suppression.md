@@ -43,7 +43,8 @@ reports it; your policy acts on it.
 
 - a permanent failure with no conflict;
 - a code saying the mailbox or the domain does not exist: X.1.1, X.1.3,
-  X.1.6, X.1.10, or reply code 556 without a usable enhanced code;
+  X.1.6, X.1.10, or reply code 556 without a usable enhanced code; or that
+  the mailbox or its domain changed owner: X.7.17, X.7.18 (RFC 7293);
 - a point where the recipient was evaluated: RCPT TO, an LMTP
   per-recipient reply, an unknown stage, or a DSN recipient with Action
   failed.

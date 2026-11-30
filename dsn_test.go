@@ -208,8 +208,8 @@ func TestParseDSNFields(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if got := d.Recipients[0].OriginalRecipient; got != (Address{"utf-8", `jos\x{E9}@example.net`}) {
-		t.Errorf("utf-8 OriginalRecipient decoded or lost: %+v", got)
+	if got := d.Recipients[0].OriginalRecipient; got != (Address{"utf-8", "jos\u00e9@example.net"}) {
+		t.Errorf("utf-8 OriginalRecipient not decoded: %+v", got)
 	}
 
 	d, err = ParseDSN(bytes.NewReader(readFixture(t, "bad-status.eml")))
@@ -309,7 +309,10 @@ func TestParseDSNToleratedForms(t *testing.T) {
 		{"rfc822; <a@example.net> (Alice)", Address{"rfc822", "a@example.net"}},
 		{"<a@example.net>", Address{"", "a@example.net"}},
 		{"RFC822;a@example.net", Address{"rfc822", "a@example.net"}},
-		{"utf-8; <a@example.net>", Address{"utf-8", "<a@example.net>"}},
+		{"utf-8; <a@example.net>", Address{"utf-8", "a@example.net"}},
+		{`utf-8; <jos\x{E9}@example.net>`, Address{"utf-8", "jos\u00e9@example.net"}},
+		{`utf-8; a\x{110000}b\x{41@x`, Address{"utf-8", `a\x{110000}b\x{41@x`}},
+		{`utf-8; \x{1}\x{1F600}@x`, Address{"utf-8", "\\x{1}\U0001F600@x"}},
 		{"x400; /C=US/ADMD= /PRMD=Example/S=Alice (x)", Address{"x400", "/C=US/ADMD= /PRMD=Example/S=Alice (x)"}},
 		{"rfc822; \"a (b)\"@example.net", Address{"rfc822", "\"a (b)\"@example.net"}},
 		{"rfc822; <>", Address{"rfc822", "<>"}},
@@ -695,7 +698,7 @@ func TestDSNSuppressionConsiderOnlyWithAddressEvidence(t *testing.T) {
 	replies := []*Reply{nil, {Code: 550, Lines: []string{""}}, {Code: 452, Lines: []string{""}}, {Code: 556, Lines: []string{""}},
 		{Code: 550, Status: mustStatus(t, "5.7.1"), Lines: []string{""}}, {Code: 550, Status: mustStatus(t, "5.1.1"), Lines: []string{""}},
 		{Code: 452, Status: mustStatus(t, "4.2.2"), Lines: []string{""}}, {Code: 550, Status: mustStatus(t, "5.1.1"), Lines: []string{"", "5.7.1 blocked"}}}
-	addressRules := map[string]bool{"x.1.recipient": true, "x.1.null-mx": true, "556.domain": true}
+	addressRules := map[string]bool{"x.1.recipient": true, "x.1.null-mx": true, "556.domain": true, "x.7.owner-changed": true}
 	for _, a := range actions {
 		subjects, details := registryBounds()
 		for subject := range subjects {

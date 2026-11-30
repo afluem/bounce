@@ -89,7 +89,8 @@ are not removed, so escape them before logging.
   fields such as `X-Postfix-Sender`.
 
 An invalid Status becomes the zero `Status`, and its raw value stays in
-`Fields`. RFC 6533 `utf-8` addresses are kept as sent, without decoding.
+`Fields`. RFC 6533 `utf-8` addresses are decoded: each `\x{HEX}` becomes
+the character it names, and the value as sent stays in `Fields`.
 
 ## When the Status is generic
 

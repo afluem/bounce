@@ -94,7 +94,8 @@ const (
 	CategoryServer               Category = "server"                // X.3.0-2, X.3.5, X.4.1, X.4.2, 521
 	CategoryProtocol             Category = "protocol"              // X.5.1, X.5.2, X.5.4-6
 	CategoryContent              Category = "content"               // X.3.3, X.6.x
-	CategoryPolicy               Category = "policy"                // X.7.0-2, X.7.15, X.7.17-19
+	CategoryPolicy               Category = "policy"                // X.7.0-2, X.7.15, X.7.19
+	CategoryOwnerChanged         Category = "owner_changed"         // X.7.17, X.7.18
 	CategorySenderAuthentication Category = "sender_authentication" // X.7.8, X.7.9, X.7.12-14, X.7.20-27, X.7.29
 	CategorySenderAddress        Category = "sender_address"        // X.1.7, X.1.8
 	CategoryTransportSecurity    Category = "transport_security"    // X.7.3-7, X.7.10, X.7.11, X.7.30
@@ -382,6 +383,9 @@ func classify(in input) Result {
 	switch in.stage {
 	case StageConnect, StageHELO, StageMAIL:
 		res.Suppression = SuppressionNo
+		if in.stage == StageConnect && in.reply != nil && in.reply.Code == 521 {
+			res.Suppression = SuppressionUnknown
+		}
 	}
 	if res.Suppression == SuppressionConsider && (res.Failure != FailurePermanent || len(res.Conflicts) > 0) {
 		res.Suppression = SuppressionUnknown

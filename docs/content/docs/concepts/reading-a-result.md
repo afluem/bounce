@@ -8,7 +8,7 @@ The result for `550 4.2.2 Mailbox full` in reply to RCPT TO, as JSON:
 
 ```json
 {
-  "rules_version": 1,
+  "rules_version": 2,
   "facts": {
     "reply": { "code": 550, "status": "4.2.2", "lines": ["Mailbox full"] },
     "stage": "rcpt"

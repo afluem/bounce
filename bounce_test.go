@@ -19,7 +19,8 @@ const (
 	srcRRVS      = "https://www.rfc-editor.org/rfc/rfc7293#section-12.2 (retrieved 2026-11-29)"
 	srcLMTP      = "https://www.rfc-editor.org/rfc/rfc2033#section-4.2 (retrieved 2026-11-29)"
 	srcOutlook   = "https://techcommunity.microsoft.com/blog/microsoftdefenderforoffice365blog/strengthening-email-ecosystem-outlook%E2%80%99s-new-requirements-for-high%E2%80%90volume-senders/4399730 (retrieved 2026-11-29)"
-	srcNullMX    = "https://www.rfc-editor.org/rfc/rfc7505#section-4.2 (retrieved 2026-11-29)"
+	srcNullMX    = "https://www.rfc-editor.org/rfc/rfc7505#section-4.1 (retrieved 2026-11-29)"
+	srcRFC7504   = "https://www.rfc-editor.org/rfc/rfc7504#section-3 (retrieved 2026-11-30)"
 	srcRFC5321   = "https://www.rfc-editor.org/rfc/rfc5321#section-4.5.3.1.10 (retrieved 2026-11-29)"
 	srcSynthetic = "synthetic"
 )
@@ -143,7 +144,9 @@ var classifyCases = []classifyCase{
 		FailurePermanent, CategoryRateLimited, RetryNo, SuppressionNo, nil},
 	{"556 without enhanced code", srcSynthetic, "556 Domain does not accept mail", "",
 		FailurePermanent, CategoryDomainUnknown, RetryNo, SuppressionConsider, nil},
-	{"521 at connect", srcSynthetic, "521 Host does not accept mail", StageConnect,
+	{"521 at connect", srcRFC7504, "521 Host does not accept mail", StageConnect,
+		FailurePermanent, CategoryServer, RetryNo, SuppressionUnknown, nil},
+	{"521 after HELO is sender-side", srcSynthetic, "521 Host does not accept mail", StageMAIL,
 		FailurePermanent, CategoryServer, RetryNo, SuppressionNo, nil},
 	{"451 policy try later", srcSynthetic, "451 4.7.1 Try again later", "",
 		FailureTemporary, CategoryPolicy, RetryYes, SuppressionNo, nil},
@@ -165,10 +168,12 @@ var classifyCases = []classifyCase{
 		FailurePermanent, CategoryProtocol, RetryNo, SuppressionNo, nil},
 	{"greeting refused", srcSynthetic, "554 5.7.1 Service unavailable; client host blocked", StageConnect,
 		FailurePermanent, CategoryPolicy, RetryNo, SuppressionNo, nil},
-	{"RRVS mailbox owner changed", srcRRVS, "550 5.7.17 receiver@example.com is no longer valid", StageMessage,
-		FailurePermanent, CategoryPolicy, RetryNo, SuppressionUnknown, nil},
+	{"RRVS mailbox owner changed after DATA", srcRRVS, "550 5.7.17 receiver@example.com is no longer valid", StageMessage,
+		FailurePermanent, CategoryOwnerChanged, RetryUnknown, SuppressionUnknown, []ConflictKind{ConflictStageCategoryMismatch}},
+	{"RRVS mailbox owner changed at RCPT", srcRRVS + "; stage synthetic", "550 5.7.17 receiver@example.com is no longer valid", StageRCPT,
+		FailurePermanent, CategoryOwnerChanged, RetryNo, SuppressionConsider, nil},
 	{"RRVS domain owner changed", srcRRVS + "; text synthetic", "550 5.7.18 Domain owner has changed", StageRCPT,
-		FailurePermanent, CategoryPolicy, RetryNo, SuppressionUnknown, nil},
+		FailurePermanent, CategoryOwnerChanged, RetryNo, SuppressionConsider, nil},
 	{"RRVS test not completed", srcRRVS + "; text synthetic", "550 5.7.19 RRVS test cannot be completed", StageRCPT,
 		FailurePermanent, CategoryPolicy, RetryNo, SuppressionNo, nil},
 	{"success", srcSynthetic, "250 2.1.5 Recipient OK", StageRCPT,
@@ -224,6 +229,7 @@ func TestSuppressionConsiderOnlyWithAddressEvidence(t *testing.T) {
 							continue
 						}
 						addressCode := subject == 1 && (detail == 1 || detail == 3 || detail == 6 || detail == 10)
+						addressCode = addressCode || (subject == 7 && (detail == 17 || detail == 18))
 						addressCode = addressCode || (code == 556 && slices.ContainsFunc(res.Basis, func(e Evidence) bool { return e.Rule == "556.domain" }))
 						if code/100 != 5 || cls != 5 || !addressCode || !recipientStage(stage) || len(res.Conflicts) > 0 {
 							t.Fatalf("consider for %d %s at %q: %+v", code, st, stage, res)

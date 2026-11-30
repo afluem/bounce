@@ -18,11 +18,11 @@ The receiving server says the mailbox does not exist (X.1.1), the address syntax
 |---|---|---|
 | `x.1.recipient` | X.1.1, X.1.3, X.1.6, X.1.10 with a reply code other than 556 | `consider` |
 
-Next step: Check the address for typos before suppressing it. Together with `domain_unknown`, this is the only category that can produce `consider`. A 4.1.1 reply means the receiving side could not complete its lookup; it says nothing final about the mailbox, and its suppression stays `unknown`.
+Next step: Check the address for typos before suppressing it. Together with `domain_unknown` and `owner_changed`, these are the only categories that can produce `consider`. A 4.1.1 reply means the receiving side could not complete its lookup; it says nothing final about the mailbox, and its suppression stays `unknown`.
 
 ## `domain_unknown`
 
-The destination domain does not exist (X.1.2), or it publishes a null MX and accepts no mail (X.1.10 with reply code 556 or without a reply code, or 556 alone; RFC 7505 section 4.2).
+The destination domain does not exist (X.1.2), or it publishes a null MX and accepts no mail (X.1.10 with reply code 556 or without a reply code, or 556 alone; RFC 7505 section 4.1).
 
 | Rule | Codes | Suppression |
 |---|---|---|
@@ -124,19 +124,28 @@ Next step: Change the message or the route; the recipient address is not involve
 
 ## `policy`
 
-The receiving side refused delivery by policy (X.7.0, X.7.1, X.7.2, X.7.15, X.7.17-19). Spam and reputation blocks usually arrive as 5.7.1, with the reason only in the text. Microsoft documents its own details outside the registry: a banned sender or sending IP (5.7.501-503, 5.7.511, 5.7.606-649, 5.7.705, 5.7.708, 5.7.750, 5.7.800), a temporary restriction (4.7.500-699, 4.7.850-899), and blocks set by an organization (5.7.64, 5.7.124, 5.7.133-136, 5.7.506, 5.7.507, 5.7.510, 5.7.513, 5.7.520, 5.7.703).
+The receiving side refused delivery by policy (X.7.0, X.7.1, X.7.2, X.7.15, X.7.19). Spam and reputation blocks usually arrive as 5.7.1, with the reason only in the text. Microsoft documents its own details outside the registry: a banned sender or sending IP (5.7.501-503, 5.7.511, 5.7.606-649, 5.7.705, 5.7.708, 5.7.750, 5.7.800), a temporary restriction (4.7.500-699, 4.7.850-899), and blocks set by an organization (5.7.64, 5.7.124, 5.7.133-136, 5.7.506, 5.7.507, 5.7.510, 5.7.513, 5.7.520, 5.7.703).
 
 | Rule | Codes | Suppression |
 |---|---|---|
 | `x.7.policy` | X.7.0, X.7.1, X.7.2, X.7.15, X.7.19 | `no` |
 | `subject-only` | X.7.z with a detail that is not in the registry | `unknown` |
-| `x.7.owner-changed` | X.7.17, X.7.18 | `unknown` |
 | `microsoft.restricted` | 4.7.500-699, 4.7.850-899 ([Microsoft Exchange Online](https://learn.microsoft.com/en-us/exchange/mail-flow-best-practices/non-delivery-reports-in-exchange-online/non-delivery-reports-in-exchange-online)) | `no` |
 | `microsoft.banned-sender` | X.7.501-503, X.7.511, X.7.606-649, X.7.705, X.7.708, X.7.750, X.7.800 ([Microsoft Exchange Online](https://learn.microsoft.com/en-us/exchange/mail-flow-best-practices/non-delivery-reports-in-exchange-online/non-delivery-reports-in-exchange-online)) | `no` |
 | `microsoft.blocked` | X.7.64, X.7.506, X.7.507, X.7.510, X.7.513, X.7.520, X.7.703 ([Microsoft Exchange Online](https://learn.microsoft.com/en-us/exchange/mail-flow-best-practices/non-delivery-reports-in-exchange-online/non-delivery-reports-in-exchange-online)) | `no` |
 | `microsoft.sender-not-allowed` | X.7.124, X.7.133-136 ([Microsoft Exchange Online](https://learn.microsoft.com/en-us/exchange/mail-flow-best-practices/non-delivery-reports-in-exchange-online/non-delivery-reports-in-exchange-online)) | `no` |
 
-Next step: Read the diagnostic text and the receiving provider's documentation, and check whether the sending IP or domain is listed. The code alone does not say which policy applied. X.7.17 and X.7.18 (RFC 7293) say the mailbox or its domain changed owner after the date the sender gave, which is about the recipient, so their suppression is `unknown`.
+Next step: Read the diagnostic text and the receiving provider's documentation, and check whether the sending IP or domain is listed. The code alone does not say which policy applied.
+
+## `owner_changed`
+
+The mailbox (X.7.17) or its domain (X.7.18) changed owner after the date the sender gave with the RRVS extension (RFC 7293). The address no longer reaches the person it was collected for.
+
+| Rule | Codes | Suppression |
+|---|---|---|
+| `x.7.owner-changed` | X.7.17, X.7.18 | `consider` |
+
+Next step: RFC 7293 section 8.5 says the sender can remove the address from further distribution, so these codes can produce `consider`. They only arrive when the sender used RRVS.
 
 ## `sender_authentication`
 

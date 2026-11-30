@@ -5,7 +5,7 @@ import "slices"
 // RulesVersion identifies the classification rules. It grows by one in
 // every release that changes the Result of any input, so a stored Result
 // can be traced to the rules that produced it.
-const RulesVersion = 1
+const RulesVersion = 2
 
 type rule struct {
 	id          string
@@ -36,7 +36,7 @@ var statusRules = []rule{
 	{"x.5.recipients", 5, []int{3}, CategoryRateLimited, SuppressionNo, 0},
 	{"x.6.content", 6, nil, CategoryContent, SuppressionNo, 0},
 	{"x.7.policy", 7, []int{0, 1, 2, 15, 19}, CategoryPolicy, SuppressionNo, 0},
-	{"x.7.owner-changed", 7, []int{17, 18}, CategoryPolicy, SuppressionUnknown, 0},
+	{"x.7.owner-changed", 7, []int{17, 18}, CategoryOwnerChanged, SuppressionConsider, 0},
 	{"x.7.transport", 7, []int{3, 4, 5, 6, 7, 10, 11, 30}, CategoryTransportSecurity, SuppressionNo, 0},
 	{"x.7.credentials", 7, []int{8, 9, 12, 13, 14}, CategorySenderAuthentication, SuppressionNo, 0},
 	{"x.7.priority-size", 7, []int{16}, CategoryMessageTooLarge, SuppressionNo, 0},
