@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.2.0](https://github.com/afluem/bounce/compare/v0.1.0...v0.2.0) (2026-11-30)
+
+
+### Added
+
+* decode utf-8 dsn addresses and add the owner_changed category ([b624c1f](https://github.com/afluem/bounce/commit/b624c1fe4f181ca18e3a2beacd96601ab62008ef))
+
 ## 0.1.0 (2026-11-30)
 
 
